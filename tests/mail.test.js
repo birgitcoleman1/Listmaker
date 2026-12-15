@@ -17,7 +17,7 @@ test('IMAP sync is idempotent, creates real folders, moves and archives without 
  client.folders.get('Archive').splice(0);await syncFolder(db,account,client,'Archive');assert.equal(db.tables.mail_locations.filter(l=>l.present).length,0);
  assert.equal(messageIdentity({envelope:{subject:'No ID'},size:20,uid:1},{},'INBOX','1'),messageIdentity({envelope:{subject:'No ID'},size:20,uid:99},{},'Archive','1'));
 });
-function emailFixture(){const db=memoryDb({sending_identities:[{organization_id:'org',verified:true,sending_enabled:true,from_email:'owner@example.com'}],email_templates:[{id:'template',organization_id:'org',subject:'Hi {{first_name}}',body:'Hello'}]});let claimed=false;db.rpcHandlers.claim_email_send=()=>{if(claimed)return false;claimed=true;return true};return {db,context:{job:{id:'job',organization_id:'org'},workflow:{id:'workflow',name:'Follow-up'},contact:{id:'contact',email:'lead@example.com',first_name:'Maya'},step:{template_id:'template'}}}}
+function emailFixture(){const db=memoryDb({sending_identities:[{organization_id:'org',verified:true,sending_enabled:true,from_email:'owner@example.com'}],email_templates:[{id:'template',organization_id:'org',subject:'Hi {{first_name}}',body:'Hello'}]});let claimed=false;db.rpcHandlers.claim_email_send=()=>{if(claimed)return false;claimed=true;return true};return {db,context:{job:{id:'job',organization_id:'org'},workflow:{id:'workflow',name:'Follow-up'},contact:{id:'contact',lead_status:'cleaned',email:'lead@example.com',first_name:'Maya'},step:{template_id:'template'}}}}
 test('workflow outbox uses correct workflow, acceptance is sent not delivered, retry cannot send twice',async()=>{process.env.POSTMARK_SERVER_TOKEN='synthetic-test-token';const {db,context}=emailFixture();let sends=0;const send=async()=>{sends++;return {ok:true,json:async()=>({ErrorCode:0,MessageID:'provider-id'})}};await sendWorkflowEmail(db,context,send);await sendWorkflowEmail(db,context,send);assert.equal(sends,1);assert.equal(db.tables.email_messages.length,1);const m=db.tables.email_messages[0];assert.equal(m.workflow_id,'workflow');assert.equal(m.workflow_job_id,'job');assert.equal(m.contact_id,'contact');assert.equal(m.subject,'Hi Maya');assert.equal(m.status,'sent')});
 test('network uncertainty is recorded and blocks automatic resend; provider failures retain useful errors',async()=>{process.env.POSTMARK_SERVER_TOKEN='synthetic-test-token';const {db,context}=emailFixture();let sends=0;const send=async()=>{sends++;throw Error('timeout')};await assert.rejects(sendWorkflowEmail(db,context,send),/outcome unknown/);await assert.rejects(sendWorkflowEmail(db,context,send),/previous send attempt/);assert.equal(sends,1);assert.equal(db.tables.email_messages.length,1);assert.equal(db.tables.email_messages[0].status,'failed');const second=emailFixture();await assert.rejects(sendWorkflowEmail(second.db,second.context,async()=>({ok:false,status:422,json:async()=>({Message:'Sender not verified'})})),/Sender not verified/);assert.match(second.db.tables.email_messages[0].error_details,/Sender not verified/)});
 test('contact and post-scan entry points use the saved contact in the shared workflow action',async()=>{let called;const server=async(name,body)=>{called={name,body};return {id:'enrollment'}};assert.deepEqual(await startContactWorkflow(server,'saved-contact'),{id:'enrollment'});assert.deepEqual(called,{name:'enroll',body:{contact_id:'saved-contact'}});await assert.rejects(startContactWorkflow(server,null),/Save the contact first/)});
@@ -65,4 +65,14 @@ test('owned companies use the verified administrator sender without exposing it 
  assert.equal(sent.From,admin);
  db.tables.sending_identities.push({organization_id:'new',from_email:admin,verified:true,sending_enabled:false});
  await assert.rejects(workflowSender(db,'new'),/disabled/);
+});
+
+test('imported or unset lead status blocks the email transport',async()=>{
+ for(const lead_status of ['imported',undefined]){
+  const {db,context}=emailFixture();
+  context.contact.lead_status=lead_status;
+  let sent=false;
+  await assert.rejects(sendWorkflowEmail(db,context,async()=>{sent=true}),/not been marked Cleaned/);
+  assert.equal(sent,false);
+ }
 });

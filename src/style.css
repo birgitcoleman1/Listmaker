@@ -72,3 +72,9 @@ button,input,select,textarea{min-height:44px}button:focus-visible,input:focus-vi
 .link-results button{display:block;width:100%;text-align:left;background:#eff6ef;color:#204b38;border-bottom:1px solid white}
 .link-results button:hover,.link-results button:focus{background:#d7ead9}
 .link-results small{display:block;font-weight:400;overflow-wrap:anywhere}
+.lead-status{display:inline-block;align-self:flex-start;justify-self:start;padding:4px 9px;border-radius:20px;background:#f7ecd1;color:#735217;font-size:12px;font-weight:600}
+.lead-status.cleaned{background:#dcf1e4;color:#195339}
+.lead-review{padding:14px;background:#f6f8f4;border-radius:10px;margin:12px 0}
+.lead-review p{font-size:14px;margin:10px 0}
+.lead-filters button{padding:10px 12px;font-size:14px}
+.workflow-actions button:disabled{cursor:not-allowed}

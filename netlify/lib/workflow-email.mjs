@@ -3,6 +3,7 @@ import {renderEmail} from '../../src/rich-email.js';
 import {data} from './shared.mjs';
 import {renderTemplate} from '../../src/lib.js';
 export async function sendWorkflowEmail(db,{job,enrollment,workflow,contact,step},send=fetch){
+ if(contact.lead_status!=='cleaned')throw Error('Workflow blocked. This contact has not been marked Cleaned.');
  const draft={organization_id:job.organization_id,contact_id:contact.id,direction:'outbound',workflow_id:workflow.id,workflow_job_id:job.id,recipient_email:contact.email,subject:`${workflow.name} — email step`,body:'',status:'draft',message_at:new Date().toISOString()};
  let message=await data(db.from('email_messages').select('*').eq('workflow_job_id',job.id).maybeSingle());
  if(message?.status==='sent'||message?.status==='delivered')return;

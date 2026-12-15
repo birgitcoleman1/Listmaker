@@ -75,3 +75,25 @@ test('edit a routed contact, cancel deletion, then confirm removal',async()=>{
  await wait(()=>assert.ok(screen.getByText(/Keep this email/)));
  assert.ok(screen.getByText(/Keep this note/));
 });
+
+test('lead review requires confirmation and never starts a workflow by itself',async()=>{
+ const db=backend({signedIn:true});
+ db.tables.contacts[0].lead_status='imported';
+ show('/lm/contacts',db);
+ const click=async name=>{const b=await screen.findByRole('button',{name});fireEvent.click(b)};
+ await click('Imported (1)');
+ await click('Open Maya Chen');
+ const start=()=>screen.getByRole('button',{name:'Start category workflow'});
+ await wait(()=>assert.ok(start().disabled));
+ await click('Mark as Cleaned');
+ assert.ok(start().disabled);
+ await click('Confirm Cleaned');
+ await wait(()=>assert.equal(start().disabled,false));
+ assert.equal(db.tables.workflow_enrollments.length,0);
+ await click('Close contact');
+ await click('Cleaned (1)');
+ await click('Open Maya Chen');
+ await click('Return to Imported');
+ await click('Confirm return');
+ await wait(()=>assert.ok(start().disabled));
+});

@@ -41,6 +41,10 @@ const help={
  'create workspace':'Create a separate workspace for your records.',
  'search records':'Find matching records in this section as you type.',
  'category filter':'Show only contacts in the selected category.',
+ 'mark as cleaned':'Review the saved lead before allowing workflow enrollment.',
+ 'confirm cleaned':'Make this lead eligible for workflows without starting one.',
+ 'return to imported':'Withdraw approval and stop pending workflow steps.',
+ 'confirm return':'Stop pending follow-ups until you review and enroll the contact again.',
  'active contacts':'Show contacts currently in your working list.',
  'deleted contacts':'Find removed contacts, review their history or restore them.',
  'edit':'Change this record and save your updates.',
@@ -56,7 +60,7 @@ const help={
  'create category reminder':'Schedule a follow-up using this category’s reminder delay.',
  'refresh timeline':'Load the latest emails and activity for this contact.',
  'add to timeline':'Save this note to the contact’s history.',
- 'start category workflow':'Enroll this contact in the active sequence for their category.',
+ 'start category workflow':'Only Cleaned contacts can start the sequence for their category.',
  'already enrolled':'This contact already has an active follow-up sequence.',
  'stop workflow':'Cancel pending follow-ups for this person and retain history.',
  'start workflow':'Begin the selected follow-up sequence for this saved contact.',
@@ -178,6 +182,7 @@ export function hintFor(el){
  if(el.closest('.category-picker'))return 'Choose the follow-up priority and matching workflow.';
  if(el.matches('.formatted-email a'))return 'Open the linked destination in a new tab.';
  if(key.startsWith('map column'))return 'Choose where to import this column or skip it.';
+ if(el.closest('.lead-filters'))return 'Filter contacts by their review status.';
  if(help[key])return help[key];
  if(key.startsWith('add '))return 'Create a new '+key.slice(4)+' in this workspace.';
  if(el.matches('input,textarea,select'))return (el.tagName==='SELECT'?'Choose ':'Enter ')+(key||'a value')+(el.required?' (required).':'.');

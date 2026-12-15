@@ -53,3 +53,30 @@ test('manual signature setup is repeatable and keeps workspace signatures separa
   await assert.rejects(db.exec(`insert into email_signatures(organization_id) values('${other}')`),/row-level security/);
  }finally{await db.close()}
 });
+
+test('review gate defaults to imported, blocks enrollment and stops pending jobs after edits',async()=>{
+ const db=new PGlite();
+ try{
+  await seedSchema(db);
+  const org='11111111-1111-4111-8111-111111111111',id='22222222-2222-4222-8222-222222222222';
+  await db.exec(`insert into organizations(id,name) values ('${org}','Example');
+   insert into contacts(id,organization_id,first_name) values('${id}','${org}','Ada');
+   insert into workflows(id,organization_id,name) values('${id}','${org}','Test');
+   insert into workflow_steps(id,organization_id,workflow_id,step_order,kind) values('${id}','${org}','${id}',1,'email');
+   alter table workflow_jobs add column send_claimed_at timestamptz;`);
+  const migration=await fs.readFile(new URL('../supabase/migrations/202612150007_lead_review.sql',import.meta.url),'utf8');
+  const enroll=`insert into workflow_enrollments(organization_id,workflow_id,contact_id,status) values('${org}','${id}','${id}','active')`;
+  await db.exec(enroll);
+  await db.exec(migration);
+  assert.equal((await db.query('select lead_status from contacts')).rows[0].lead_status,'imported');
+  assert.equal((await db.query('select status from workflow_enrollments')).rows[0].status,'stopped');
+  await assert.rejects(db.exec(enroll),/Cleaned/);
+  await db.exec("update contacts set lead_status='cleaned'");
+  await db.exec(migration);
+  await db.exec(enroll);
+  await db.exec(`insert into workflow_jobs(id,organization_id,enrollment_id,step_id,run_at,status) select '${id}','${org}',id,'${id}',now(),'processing' from workflow_enrollments where status='active';update contacts set first_name='Changed';`);
+  assert.equal((await db.query('select status from workflow_jobs')).rows[0].status,'cancelled');
+  assert.equal((await db.query(`select claim_email_send('${id}') as claimed`)).rows[0].claimed,false);
+  assert.equal((await db.query('select lead_status from contacts')).rows[0].lead_status,'imported');
+ }finally{await db.close()}
+});
