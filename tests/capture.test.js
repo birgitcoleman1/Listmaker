@@ -30,3 +30,31 @@ test('a failed capture never uploads an orphaned card',async()=>{
  const db={async rpc(){return {data:null,error:Error('No access')}},storage:{from(){throw Error('must not upload')}}};
  await assert.rejects(()=>saveCapturedContact(db,'org',{first_name:'Maya'},{}),/No access/);
 });
+
+import {memoryDb} from './memory-db.mjs';
+test('uppercase card fields are readable before review and the company is created before capture',async()=>{
+ const values=parseCard("NORTH STAR FOODS LLC\nANNE-MARIE O’NEIL\nVP OF SALES\nANNE@NORTHSTAR.COM");
+ assert.equal(values.first_name,'Anne-Marie');
+ assert.equal(values.last_name,'O’Neil');
+ assert.equal(values.company,'North Star Foods LLC');
+ assert.equal(values.job_title,'VP of Sales');
+ assert.equal(values.email,'anne@northstar.com');
+ const db=memoryDb({companies:[{id:'other',organization_id:'elsewhere',name:'North Star Foods LLC'}],contacts:[]});
+ db.rpcHandlers.capture_contact=args=>{
+  assert.equal(db.tables.companies.length,2);
+  assert.equal(db.tables.companies[1].name,'North Star Foods LLC');
+  assert.equal(args.p_first_name,'Anne-Marie');
+  const id=String(db.tables.contacts.length);
+  db.tables.contacts.push({id,organization_id:'org'});
+  return id;
+ };
+ await saveCapturedContact(db,'org',values);
+ await saveCapturedContact(db,'org',{...values,company:'NORTH  STAR FOODS LLC'});
+ assert.equal(db.tables.companies.length,2);
+ for(const c of db.tables.contacts)assert.equal(c.company_id,db.tables.companies[1].id);
+});
+test('company labels and matching domains identify brands without guessing from an email alone',()=>{
+ assert.equal(parseCard('MAYA CHEN\nCompany: BLUE MOON\nCEO').company,'Blue Moon');
+ assert.equal(parseCard('SUNRISE\nMAYA CHEN\nMAYA@SUNRISE.COM').company,'Sunrise');
+ assert.equal(parseCard('MAYA CHEN\nMAYA@GMAIL.COM').company,undefined);
+});
