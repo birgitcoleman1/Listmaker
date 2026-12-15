@@ -22,3 +22,16 @@ button,input,select,textarea{min-height:44px}button:focus-visible,input:focus-vi
 .contact-detail p{overflow-wrap:anywhere}
 .contact-detail .form-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
 .sidebar>a{color:inherit;padding:12px}
+
+.rich-field{grid-column:1/-1;min-width:0;margin:12px 0 18px}
+.rich-tools,.rich-link{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:7px;background:#eff4ee}
+.rich-tools{margin-top:8px;border:1px solid #cbd8d1;border-radius:10px 10px 0 0}
+.rich-field .rich-tools button{background:transparent;color:#23483b;padding:9px 11px;min-height:38px;border:1px solid transparent;border-radius:7px;width:auto}
+.rich-field .rich-tools button:hover,.rich-field .rich-tools button[aria-pressed=true]{background:#285b48;color:white}
+.rich-link input{flex:1 1 180px;min-width:0}
+.formatted-email{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;color:#223f35;text-transform:none;letter-spacing:normal;font-size:16px;font-weight:400;margin:12px 0}
+.formatted-email a{color:#086458;text-decoration:underline}
+.rich-editor{padding:16px;background:white;border:1px solid #cbd8d1;border-top:0;border-radius:0 0 10px 10px;min-height:210px;margin:0 0 8px;cursor:text}
+.rich-editor:focus{outline:2px solid #33775c;outline-offset:-2px}
+.rich-field small{display:block;line-height:1.5;color:#4b6659}
+.step-email{padding:16px;margin:8px 0 20px;background:#fafbf8;border:1px solid #d8e2db;border-radius:12px;min-width:0}

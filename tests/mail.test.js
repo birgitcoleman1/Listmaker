@@ -21,3 +21,18 @@ function emailFixture(){const db=memoryDb({sending_identities:[{organization_id:
 test('workflow outbox uses correct workflow, acceptance is sent not delivered, retry cannot send twice',async()=>{process.env.POSTMARK_SERVER_TOKEN='synthetic-test-token';const {db,context}=emailFixture();let sends=0;const send=async()=>{sends++;return {ok:true,json:async()=>({ErrorCode:0,MessageID:'provider-id'})}};await sendWorkflowEmail(db,context,send);await sendWorkflowEmail(db,context,send);assert.equal(sends,1);assert.equal(db.tables.email_messages.length,1);const m=db.tables.email_messages[0];assert.equal(m.workflow_id,'workflow');assert.equal(m.workflow_job_id,'job');assert.equal(m.contact_id,'contact');assert.equal(m.subject,'Hi Maya');assert.equal(m.status,'sent')});
 test('network uncertainty is recorded and blocks automatic resend; provider failures retain useful errors',async()=>{process.env.POSTMARK_SERVER_TOKEN='synthetic-test-token';const {db,context}=emailFixture();let sends=0;const send=async()=>{sends++;throw Error('timeout')};await assert.rejects(sendWorkflowEmail(db,context,send),/outcome unknown/);await assert.rejects(sendWorkflowEmail(db,context,send),/previous send attempt/);assert.equal(sends,1);assert.equal(db.tables.email_messages.length,1);assert.equal(db.tables.email_messages[0].status,'failed');const second=emailFixture();await assert.rejects(sendWorkflowEmail(second.db,second.context,async()=>({ok:false,status:422,json:async()=>({Message:'Sender not verified'})})),/Sender not verified/);assert.match(second.db.tables.email_messages[0].error_details,/Sender not verified/)});
 test('contact and post-scan entry points use the saved contact in the shared workflow action',async()=>{let called;const server=async(name,body)=>{called={name,body};return {id:'enrollment'}};assert.deepEqual(await startContactWorkflow(server,'saved-contact'),{id:'enrollment'});assert.deepEqual(called,{name:'enroll',body:{contact_id:'saved-contact'}});await assert.rejects(startContactWorkflow(server,null),/Save the contact first/)});
+
+test('formatted workflow sends safe personalized HTML and a readable text alternative',async()=>{
+ process.env.POSTMARK_SERVER_TOKEN='synthetic-test-token';
+ const {db,context}=emailFixture();
+ context.contact.first_name='<Maya & Co>';
+ const rich_body=[{text:'Hi {{first_',bold:true},{text:'name}}\n'},{text:'Visit',italic:true,href:'https://example.org/?a=1&b=2'},{text:' now',href:'javascript:alert(1)'}];
+ Object.assign(db.tables.email_templates[0],{body:rich_body.map(s=>s.text).join(''),rich_body});
+ let sent;
+ await sendWorkflowEmail(db,context,async(url,options)=>{sent=JSON.parse(options.body);return {ok:true,json:async()=>({ErrorCode:0,MessageID:'receipt'})}});
+ assert.match(sent.HtmlBody,/<strong>Hi &lt;Maya &amp; Co&gt;<\/strong><br>/);
+ assert.ok(sent.HtmlBody.includes('<a href="https://example.org/?a=1&amp;b=2"><em>Visit</em></a>'));
+ assert.ok(!sent.HtmlBody.includes('javascript:'));
+ assert.equal(sent.TextBody,'Hi <Maya & Co>\nVisit (https://example.org/?a=1&b=2) now');
+ assert.equal(db.tables.email_messages[0].rich_body[0].bold,true);
+});
