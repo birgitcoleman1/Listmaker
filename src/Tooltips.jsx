@@ -1,6 +1,9 @@
 import React,{useEffect,useState} from 'react';
 
 const help={
+ 'create and link contact':'Create a contact from the name and email in these notes and link it to this company.',
+ 'link existing contact':'Link the matching contact to this company and fill its email if missing.',
+ 'open contact':'Open the linked contact card.',
  'run cleanup':'Check only this record and preview suggestions without saving.',
  'close cleanup':'Dismiss the suggestions without changing this record.',
  'apply cleanup':'Save the proposed changes to this record only.',

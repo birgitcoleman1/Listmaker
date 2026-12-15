@@ -64,3 +64,4 @@ button,input,select,textarea{min-height:44px}button:focus-visible,input:focus-vi
 .single-cleanup>button{font-size:13px;padding:8px 12px}
 .single-cleanup section{padding:12px;background:#f3f7ef;border-radius:10px;margin:10px 0;overflow-wrap:anywhere}
 .single-cleanup h4{margin:0 0 8px}
+.company-match{padding:8px 0 12px;overflow-wrap:anywhere}.company-match a{color:#205b49;font-weight:600}
