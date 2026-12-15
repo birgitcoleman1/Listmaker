@@ -50,3 +50,19 @@ test('only opted-in workflows append the workspace signature to HTML, text and t
   assert.equal(db.tables.email_messages[0].body,show?'Hello\n\nBirgit':'Hello');
  }
 });
+
+test('owned companies use the verified administrator sender without exposing it to unrelated workspaces',async()=>{
+ const {workflowSender}=await import('../netlify/lib/workflow-sender.mjs');
+ const {db,context}=emailFixture();
+ const admin='birgit@birgitcoleman.com';
+ db.tables.organization_members=['org','brand','new'].map(organization_id=>({organization_id,user_id:'6942d7aa-445a-4fc3-93b9-3725646ad4b9',role:'owner'}));
+ db.tables.sending_identities.push({organization_id:'brand',from_email:admin,verified:true,sending_enabled:true});
+ assert.equal(await workflowSender(db,'new'),admin);
+ assert.equal(await workflowSender(db,'brand'),admin);
+ await assert.rejects(workflowSender(db,'unrelated'),/verified/);
+ let sent;
+ await assert.rejects(sendWorkflowEmail(db,context,async(url,opts)=>{sent=JSON.parse(opts.body);return {ok:false,json:async()=>({Message:'While your account is pending approval, all recipient addresses must share the same domain'})}}),/approval pending.*birgitcoleman.com/);
+ assert.equal(sent.From,admin);
+ db.tables.sending_identities.push({organization_id:'new',from_email:admin,verified:true,sending_enabled:false});
+ await assert.rejects(workflowSender(db,'new'),/disabled/);
+});
