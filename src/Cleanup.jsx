@@ -1,3 +1,4 @@
+import {SplitCards,splitPeople} from './ContactLinks.jsx';
 import {detectValues,destinations,remainingNotes,web} from './note-values.js';
 import {companyContact,findCompanyContact,saveCompanyContact} from './company-contact.js';
 import React,{useState} from 'react';
@@ -20,6 +21,8 @@ export default function Cleanup({db,org,companies,row,table,reload}){
   found(null);
   notify('');
   const isCompany=table==='companies';
+  const people=!isCompany&&splitPeople(row);
+  if(people){set({people,flags:[],changes:{}});return}
   const result=cleanupPlan(companies,isCompany?[]:[row],isCompany?row.id:'');
   const item=result[table][0]||{row,changes:{},flags:[]};
   const {urls,addresses}=detectValues(row.notes);
@@ -27,6 +30,16 @@ export default function Cleanup({db,org,companies,row,table,reload}){
   if(!row[location]&&addresses.length===1){
    if(!isCompany||'address' in row)item.changes[location]=addresses[0];
    else item.addressHint=addresses[0];
+  }
+  if(isCompany&&urls.length===1){
+   const url=new URL(urls[0]);
+   const matches=destinations(url.href,companies);
+   const target=matches[0];
+   const brand=target?.name.toLowerCase().replace(/[^a-z0-9]/g,'');
+   const host=url.hostname.replace(/^www\./,'').split('.');
+   if(matches.length===1&&target.id!==row.id&&brand.length>=4&&host.length===2&&host[0]===brand&&url.pathname==='/'&&!url.search&&!url.hash&&(!target.website||web(target.website)===url.href)){
+    await assignWebsite(target,url.href);return;
+   }
   }
   if(isCompany&&!row.website&&urls.length){
    delete item.changes.website;
@@ -90,6 +103,7 @@ export default function Cleanup({db,org,companies,row,table,reload}){
   <button type="button" className="secondary" disabled={busy} aria-expanded={!!preview} onClick={()=>{if(preview){set(null);notify('')}else run()}}>{preview?'Close cleanup':'Run cleanup'}</button>
   {message&&<p role="status">{message}</p>}
   {preview&&<section aria-label="Cleanup preview">
+   {preview.people&&<SplitCards people={preview.people} db={db} org={org} row={row} reload={reload}/>}
    {preview.addressHint&&<p>Address found: {preview.addressHint}. Run the company address SQL and refresh to save it.</p>}
    {preview.urls?.map(url=><div key={url}><p>Which company owns <a href={url} target="_blank" rel="noopener noreferrer">{url}</a>?</p>
     {[...destinations(url,companies).filter(c=>c.id!==row.id&&(!c.website||web(c.website)===url)),row].map(c=><button type="button" className="secondary" disabled={busy} key={c.id} onClick={()=>assignWebsite(c,url)}>Use for {c.name}</button>)}

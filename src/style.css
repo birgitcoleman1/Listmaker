@@ -65,3 +65,10 @@ button,input,select,textarea{min-height:44px}button:focus-visible,input:focus-vi
 .single-cleanup section{padding:12px;background:#f3f7ef;border-radius:10px;margin:10px 0;overflow-wrap:anywhere}
 .single-cleanup h4{margin:0 0 8px}
 .company-match{padding:8px 0 12px;overflow-wrap:anywhere}.company-match a{color:#205b49;font-weight:600}
+.linked-cards{border-block:1px solid #d9e5dc;margin:16px 0;padding:12px 0}
+.linked-cards h4{margin:0 0 10px}
+.linked-row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.link-results{max-height:220px;overflow:auto}
+.link-results button{display:block;width:100%;text-align:left;background:#eff6ef;color:#204b38;border-bottom:1px solid white}
+.link-results button:hover,.link-results button:focus{background:#d7ead9}
+.link-results small{display:block;font-weight:400;overflow-wrap:anywhere}
