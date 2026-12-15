@@ -21,7 +21,7 @@ export function ContactLinks({db,org,row,contacts,companies,open}){
    const {error}=await db.rpc('set_contact_link',{p_org:org,p_left:row.id,p_right:id,p_link:link});
    if(error)throw error;
    setIds(link?[...ids,id]:ids.filter(i=>i!==id));search('');
-  }catch(e){warn(e.code==='PGRST202'?setup:e.message)}finally{setBusy(false)}
+  }catch(e){warn(e.code==='PGRST202'?setup:e.message==='Check each name'?'Run the optional surnames SQL or enter the missing last names.':e.message)}finally{setBusy(false)}
  }
  const q=fold(term),ready=q.replace(/\s/g,'').length>=4;
  const results=ready?contacts.filter(c=>c.id!==row.id&&!ids.includes(c.id)&&fold(full(c)).includes(q)):[];
@@ -37,25 +37,29 @@ export function ContactLinks({db,org,row,contacts,companies,open}){
  </section>;
 }
 export function splitPeople(row){
- const names=full(row).split(/\s*(?:[+&;\/]|\band\b|,)\s*/i);
+ const text=full(row).replace(/[\u200b\ufeff]/g,'').replace(/,\s*and\s+/gi,' and ');
+ const shortAllowed=/\s+(?:and|&|\+)\s+/i.test(text);
+ const names=text.split(/\s*(?:[+&;\/]|\band\b|,)\s*/i);
  if(names.length<2||names.length>4||new Set(names.map(fold)).size!==names.length)return null;
- if(names.some(n=>!/^\p{L}[\p{L}’'-]+(?:\s+\p{L}[\p{L}’'-]+){1,3}$/u.test(n)||/\b(founder|manager|director|ceo|president|sales|chief|partner|chairman|head|consultant|vp|marketing|owner)\b/i.test(n)))return null;
- return names.map(n=>{const words=n.split(/\s+/);return {last_name:words.pop(),first_name:words.join(' ')}});
+ if(names.some(n=>(!shortAllowed&&!/\s/.test(n))||!/^\p{L}[\p{L}’'-]+(?:\s+\p{L}[\p{L}’'-]+){0,3}$/u.test(n)||/\b(founder|manager|director|ceo|president|sales|chief|partner|chairman|head|consultant|vp|marketing|owner|operations|business|development|finance|inc|llc|ltd|company|group|co|advisory|associates|partners|foods|design|strategy)\b/i.test(n)))return null;
+ return names.map(n=>{const words=n.split(/\s+/);return {last_name:words.length>1?words.pop():'',first_name:words.join(' ')}});
 }
 export function SplitCards({row,db,org,people,reload}){
+ const [cards,update]=useState(people);
  const [keeper,set]=useState(0),[error,warn]=useState(''),[busy,wait]=useState(false);
  async function save(){
   wait(true);
   try{
-   const ordered=[people[keeper],...people.filter((_,i)=>i!==keeper)];
+   const ordered=[cards[keeper],...cards.filter((_,i)=>i!==keeper)];
    const {error}=await db.rpc('split_contact_cards',{p_org:org,p_id:row.id,p_original:full(row),p_people:ordered,p_notes:row.notes??null,p_remaining:remainingNotes(row)});
    if(error)throw error;
    await reload();
-  }catch(e){warn(e.code==='PGRST202'?setup:e.message)}finally{wait(false)}
+  }catch(e){warn(e.code==='PGRST202'?setup:e.message==='Check each name'?'Run the optional surnames SQL or enter the missing last names.':e.message)}finally{wait(false)}
  }
  return <section><h4>Separate and link {people.length} contacts</h4>
   <p>{people.map(full).join(' · ')}</p>
-  <label>Keep the original email and history on<select value={keeper} onChange={e=>set(Number(e.target.value))}>{people.map((p,i)=><option key={i} value={i}>{full(p)}</option>)}</select></label>
+  {people.map((person,i)=>!person.last_name&&<label key={i}>Last name for {person.first_name} (optional)<input value={cards[i].last_name} onChange={e=>update(cards.map((c,j)=>j===i?{...c,last_name:e.target.value}:c))}/></label>)}
+  <label>Keep the original email and history on<select value={keeper} onChange={e=>set(Number(e.target.value))}>{cards.map((p,i)=><option key={i} value={i}>{full(p)}</option>)}</select></label>
   <p>Other people get separate cards at the same company. Matching cards are reused. No emails will be sent.</p>
   <button disabled={busy} onClick={save}>Split and link contacts</button>
   {error&&<p role="alert">{error}</p>}
