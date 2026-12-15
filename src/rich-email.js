@@ -16,7 +16,7 @@ export function parts(record){
  return rich.map(p=>({text:p.text,bold:p.bold===true,italic:p.italic===true,href:safeLink(p.href)}));
 }
 const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-export function renderEmail(template,contact){
+export function renderEmail(template,contact,signature){
  const spans=parts(template);
  // Resolve tokens across style boundaries, using the style at the opening braces.
  let offset=0,skip=0;
@@ -32,6 +32,9 @@ export function renderEmail(template,contact){
   }
   return {...p,text:text+p.text.slice(pos-start)};
  }).filter(p=>p.text);
+ if(template.show_signature&&signature?.body?.trim()){
+  rich.push({text:'\n\n'},...parts(signature));
+ }
  let plain='',html='';
  for(const [i,p] of rich.entries()){
   let content=escape(p.text).replace(/\r?\n/g,'<br>');

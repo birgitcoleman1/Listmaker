@@ -34,3 +34,22 @@ console.log('PASS: enrollment idempotency, ordered job claiming, active-step pro
 console.log(hasWorkbook?'PASS: private workbook import is idempotent; all 352 source rows retained.':'PASS: synthetic database fixture; private workbook not present.',first);await db.close();
 
 });
+
+test('manual signature setup is repeatable and keeps workspace signatures separate',async()=>{
+ const db=new PGlite();
+ try{
+  await seedSchema(db);
+  const org='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222',user='33333333-3333-4333-8333-333333333333';
+  await db.exec(`insert into organizations(id,name) values ('${org}','Here'),('${other}','Other');
+   insert into organization_members values('${org}','${user}','owner');
+   insert into email_templates(organization_id,name,subject,body) values('${org}','Example','Hello','Text');`);
+  for(const file of ['202611070001_workflow_execution.sql','202612150003_email_signatures.sql','202612150003_email_signatures.sql'])
+   await db.exec(await fs.readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
+  assert.equal((await db.query('select show_signature from email_templates')).rows[0].show_signature,false);
+  await db.exec(`insert into email_signatures(organization_id,body) values('${other}','Hidden');
+   set role authenticated;set request.jwt.claim.sub='${user}';
+   insert into email_signatures(organization_id,body) values('${org}','Visible');`);
+  assert.deepEqual((await db.query('select body from email_signatures')).rows,[{body:'Visible'}]);
+  await assert.rejects(db.exec(`insert into email_signatures(organization_id) values('${other}')`),/row-level security/);
+ }finally{await db.close()}
+});

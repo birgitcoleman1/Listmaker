@@ -53,3 +53,8 @@ Live Supabase migration application, encrypted account storage on that project, 
 
 ### Workflow email formatting
 Apply `supabase/migrations/202612150002_rich_email.sql` before deploying the rich text editor to a new project. Existing plain-text templates remain readable. The Email templates editor and each workflow's Edit email button update the same template. Changes apply to future sends. The Outbox stores the personalized text and formatting at send time. Postmark receives both HTML and a plain-text alternative with link destinations. Incoming mailbox HTML continues to display as inert text.
+
+### Signatures and tooltips
+Run `supabase/migrations/202612150003_email_signatures.sql` in the Listmaker Supabase project after workflow setup, then refresh the CRM. Open Email settings to save a formatted signature for the current workspace. Show signature is off by default. Enable it when editing a template or its workflow email. Future sends use the latest saved signature. Previously sent messages keep their original text.
+
+Hover over a control, focus it with Tab or press and hold on touchscreens for guidance. The Tooltips switch is at the bottom of the sidebar or in More on mobile. The preference is local to the browser.

@@ -36,3 +36,17 @@ test('formatted workflow sends safe personalized HTML and a readable text altern
  assert.equal(sent.TextBody,'Hi <Maya & Co>\nVisit (https://example.org/?a=1&b=2) now');
  assert.equal(db.tables.email_messages[0].rich_body[0].bold,true);
 });
+
+test('only opted-in workflows append the workspace signature to HTML, text and the saved email',async()=>{
+ process.env.POSTMARK_SERVER_TOKEN='synthetic-test-token';
+ for(const show of [undefined,false,true]){
+  const {db,context}=emailFixture();
+  db.tables.email_templates[0].show_signature=show;
+  db.tables.email_signatures=[{organization_id:'other',body:'Other sender'},{organization_id:'org',body:'Birgit',rich_body:[{text:'Birgit',bold:true,href:'https://example.org/'}]}];
+  let mail;
+  await sendWorkflowEmail(db,context,async(url,opts)=>{mail=JSON.parse(opts.body);return {ok:true,json:async()=>({ErrorCode:0,MessageID:'ok'})}});
+  assert.equal(mail.TextBody,show?'Hello\n\nBirgit (https://example.org/)':'Hello');
+  assert.equal(mail.HtmlBody.includes('<a href="https://example.org/"><strong>Birgit</strong></a>'),!!show);
+  assert.equal(db.tables.email_messages[0].body,show?'Hello\n\nBirgit':'Hello');
+ }
+});

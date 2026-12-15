@@ -31,7 +31,7 @@ function readEditor(root){
  return result;
 }
 
-export default function RichEmail({record}){
+export default function RichEmail({record,signature=false}){
  const editor=useRef(null),saved=useRef(null),body=useRef(null),rich=useRef(null);
  const [url,setUrl]=useState(null),[error,setError]=useState('');
  const [active,setActive]=useState({});
@@ -96,7 +96,7 @@ export default function RichEmail({record}){
   command('createLink',target);
  }
  return <div className="rich-field">
-  <strong>Message</strong>
+  <strong>{signature?'Signature':'Message'}</strong>
   <div className="rich-tools" role="group" aria-label="Text formatting" onMouseDown={e=>e.preventDefault()}>
    <button type="button" aria-pressed={!!active.bold} onClick={()=>command('bold')}><b>Bold</b></button>
    <button type="button" aria-pressed={!!active.italic} onClick={()=>command('italic')}><i>Italic</i></button>
@@ -113,17 +113,19 @@ export default function RichEmail({record}){
    <button className="secondary" type="button" onClick={()=>{setUrl(null);setError('');restore()}}>Cancel link</button>
   </div>}
   {error&&<p role="alert" className="error">{error}</p>}
-  <div ref={editor} role="textbox" aria-label="Message body" aria-multiline="true" className="formatted-email rich-editor" contentEditable suppressContentEditableWarning
+  <div ref={editor} role="textbox" aria-label={signature?'Signature text':'Message body'} aria-multiline="true" className="formatted-email rich-editor" contentEditable suppressContentEditableWarning
    onInput={sync} onDrop={e=>e.preventDefault()} onPaste={e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));sync()}}
    onKeyDown={e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openLink()}}}/>
   <input ref={body} type="hidden" name="body"/><input ref={rich} type="hidden" name="rich_body"/>
-  <small>Select text to format it. Use {'{{first_name}}'} or {'{{last_name}}'} to personalize your message.</small>
+  {!signature&&<><small>Select text to format it. Use {'{{first_name}}'} or {'{{last_name}}'} to personalize your message.</small><SignatureOption record={record}/></>}
  </div>;
 }
 
 export function templateFields(form){
  const values=Object.fromEntries(new FormData(form));
  if(!values.body.trim())throw Error('Enter a message before saving.');
+ const toggle=form.elements.show_signature;
+ if(toggle&&!toggle.disabled)values.show_signature=toggle.checked;
  values.rich_body=JSON.parse(values.rich_body);
  return values;
 }
@@ -132,7 +134,7 @@ export function WorkflowEmail({template,onSave,busy}){
  const [editing,setEditing]=useState(false),[error,setError]=useState('');
  if(!template)return <p>No email template selected.</p>;
  if(!editing)return <div className="step-email"><strong>{template.name}</strong><p>{template.subject}</p>
-  <EmailBody record={template}/><button type="button" className="secondary" onClick={()=>setEditing(true)}>Edit email</button></div>;
+  <TemplatePreview record={template}/><button type="button" className="secondary" onClick={()=>setEditing(true)}>Edit email</button></div>;
  return <form className="step-email" onSubmit={async e=>{
   e.preventDefault();
   try{await onSave(templateFields(e.currentTarget));setEditing(false)}catch(err){setError(err.message)}
@@ -143,4 +145,19 @@ export function WorkflowEmail({template,onSave,busy}){
   {error&&<p role="alert" className="error">{error}</p>}
   <button disabled={busy}>Save email</button>{' '}<button type="button" className="secondary" onClick={()=>{setError('');setEditing(false)}}>Cancel</button>
  </form>;
+}
+
+export const SignatureContext=React.createContext({});
+function SignatureOption({record}){
+ const {record:signature,error}=React.useContext(SignatureContext);
+ const [enabled,set]=useState(!!record.show_signature);
+ return <div className="signature-option">
+  <label><input type="checkbox" name="show_signature" checked={enabled} disabled={!signature} onChange={e=>set(e.target.checked)}/>Show signature</label>
+  {error&&<small>{error}</small>}
+  {enabled&&signature&&(signature.body?<EmailBody record={signature}/>:<small>Add a signature under Email settings before sending.</small>)}
+ </div>;
+}
+export function TemplatePreview({record}){
+ const {record:signature}=React.useContext(SignatureContext);
+ return <><EmailBody record={record}/>{record.show_signature&&signature?.body&&<EmailBody record={signature}/>}</>;
 }

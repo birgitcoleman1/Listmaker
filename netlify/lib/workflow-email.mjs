@@ -9,7 +9,9 @@ export async function sendWorkflowEmail(db,{job,enrollment,workflow,contact,step
  try{
   if(!process.env.POSTMARK_SERVER_TOKEN)throw Error('POSTMARK_SERVER_TOKEN is not configured');if(!contact.email)throw Error('Contact has no email address');
   const identity=await data(db.from('sending_identities').select('*').eq('organization_id',job.organization_id).eq('verified',true).eq('sending_enabled',true).single());
-  const template=await data(db.from('email_templates').select('*').eq('id',step.template_id).eq('organization_id',job.organization_id).single());const subject=renderTemplate(template.subject,contact),{body,rich,plain,html}=renderEmail(template,contact);
+  const template=await data(db.from('email_templates').select('*').eq('id',step.template_id).eq('organization_id',job.organization_id).single());
+  const signature=template.show_signature?await data(db.from('email_signatures').select('body,rich_body').eq('organization_id',job.organization_id).maybeSingle()):null;
+  const subject=renderTemplate(template.subject,contact),{body,rich,plain,html}=renderEmail(template,contact,signature);
   await data(db.from('email_messages').update({sender_email:identity.from_email,subject,body,rich_body:rich,status:'queued',error_details:null}).eq('id',message.id));
   const claimed=await data(db.rpc('claim_email_send',{p_job:job.id}));if(!claimed)throw Error('A previous send attempt exists. Check Postmark before any manual retry; automatic resend is blocked.');
   let res;try{res=await send('https://api.postmarkapp.com/email',{method:'POST',headers:{'X-Postmark-Server-Token':process.env.POSTMARK_SERVER_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({From:identity.from_email,To:contact.email,Subject:subject,TextBody:plain,HtmlBody:html,MessageStream:'outbound',Metadata:{job_id:job.id}}),signal:AbortSignal.timeout(15000)})}catch{throw Error('Sending outcome unknown after network failure. Check Postmark using job '+job.id+'. Automatic resend is blocked.')}
