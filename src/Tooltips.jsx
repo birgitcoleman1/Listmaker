@@ -111,6 +111,8 @@ const help={
  'save contact & continue':'Save the contact and review follow-up options.',
  'scan next card':'Start a fresh capture for another contact.',
  'done':'Finish and return to Listmaker.',
+ 'import contacts':'Upload an Excel file and match its columns before saving contacts.',
+ 'header row':'Choose the row containing the column names, skipping any report titles.',
  'spreadsheet':'Choose an Excel or CSV file to preview before importing.',
  'sheet':'Choose a worksheet from this file.',
  'duplicate email addresses':'Choose how to handle email addresses already in this workspace.',

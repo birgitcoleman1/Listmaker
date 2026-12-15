@@ -11,3 +11,14 @@ test('spreadsheet preview and import share normalized contact fields',()=>{
  const [{data}]=mapImportRows({rows:[{rowNumber:2,cells:['JOSÉ','McDonald','DIRECTOR OF MARKETING','TRUE NORTH LLC','NEW YORK','FOLLOW UP NEXT WEEK.','+1 415 555 0123','JOSE@EXAMPLE.COM']}]},mapping);
  assert.deepEqual(Object.values(data),['José','McDonald','Director of Marketing','True North LLC','New York','Follow up next week.','+1 415 555 0123','jose@example.com']);
 });
+
+test('Excel import recognizes title rows, uncommon headings, typos and sample values',async()=>{
+ const wb=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Export'],[],['Full name','Reach me','Compnay','Mobile phone'],['Chen, Maya','m@a.co','Acorn','+1 415 555 0123'],['Jane Doe','j@b.co','Bee','+1 415 555 0124']]),'Leads');
+ const [s]=await readSpreadsheet(XLSX.write(wb,{bookType:'biff8',type:'buffer'}),'leads.xls');
+ assert.equal(s.headerIndex,2);
+ const mapping=suggestMapping(s.headers,s.rows);
+ assert.deepEqual(mapping,['first_name','email','company','phone']);
+ const [r]=mapImportRows(s,mapping);
+ assert.equal(r.rowNumber,4);assert.equal(r.data.first_name,'Maya');assert.equal(r.data.last_name,'Chen');
+});
