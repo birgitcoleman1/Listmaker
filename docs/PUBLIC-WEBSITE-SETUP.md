@@ -76,3 +76,6 @@ Live acceptance after migration:
 6. Open `/lm`, `/lm/contacts`, `/lm/events`, `/lm/email-settings` and a nested contact URL directly and refresh. Confirm login/reset destinations stay under `/lm` and the existing CRM data/workflows/mail settings are intact. While logged into Listmaker, reopen `/` and confirm the public homepage remains.
 
 Local DOM/database tests cover these boundaries and editing flows with synthetic users/data. Browser preview was blocked by a saved browser permission setting; no screenshot or visual live verification is claimed. Live CMS publishing, uploads, authorized login and submission storage remain unverified until the owner migration and role assignment are completed.
+
+### Contact form notifications
+Apply `supabase/migrations/202612150001_form_notifications.sql` after website setup. Only new submissions are eligible. The form saves first, then uses POSTMARK_SERVER_TOKEN and the verified birgit@birgitcoleman.com sender to notify the same mailbox. The visitor is the reply address when it is a single plain mailbox. Check website_submissions.notification_status and notification_message_id for troubleshooting. Accepted means Postmark accepted the message. Check Postmark activity before retrying uncertain sends. The CMS inbox retains submissions independently of email delivery.
