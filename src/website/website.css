@@ -56,3 +56,6 @@ body{margin:0;background:#f8f5ee}
   }
   .site-hero-image:has(.site-home-portrait)::after { display: none; }
 }
+.workspace-choices{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:24px 0}
+.website-admin-login .workspace-choices button{flex-direction:column;gap:6px;padding:22px 6px;font-size:20px}
+.workspace-choices span{font-size:13px}

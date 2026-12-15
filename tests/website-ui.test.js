@@ -6,7 +6,7 @@ function show(path,db,extra={}){return render(React.createElement(MemoryRouter,{
 test('signed-out and signed-in root are independent public homepages with footer admin link and no Listmaker shell',async()=>{for(const signedIn of [false,true]){show('/',backend({signedIn}));await wait(()=>assert.ok(screen.getByRole('heading',{name:'Connecting people and ideas for a healthier future.'})));assert.equal(document.querySelector('.shell,.sidebar'),null);assert.equal(screen.getByRole('navigation',{name:'Public navigation'}).querySelector('[href="/admin/login"]'),null);assert.equal(screen.getByRole('link',{name:'Admin login'}).getAttribute('href'),'/admin/login');assert.ok(screen.getByRole('img',{name:'Birgit Coleman'}));assert.ok(screen.getByRole('link',{name:/About Birgit/}));cleanup()}});
 test('About, References and Contact use the public layout; References starts empty without invented entries',async()=>{for(const [path,headline] of [['/about','Relationships at the heart of innovation.'],['/references','Relationships. Collaboration. Shared progress.'],['/contact','Let’s start a conversation.']]){show(path,backend(),{request:async()=>({ok:true,json:async()=>({token:'challenge'})})});await wait(()=>assert.ok(screen.getByRole('heading',{name:headline})));assert.ok(screen.getByRole('navigation',{name:'Public navigation'}));assert.equal(document.querySelector('.sidebar'),null);if(path==='/references')assert.ok(screen.getByText('References will be shared here as they become available.'));cleanup()}});
 test('/lm shows the existing sign-in and nested Listmaker routes open directly with existing contacts',async()=>{show('/lm',backend());await wait(()=>assert.ok(screen.getByRole('button',{name:'Sign in',exact:true})));assert.equal(screen.queryByRole('navigation',{name:'Public navigation'}),null);cleanup();show('/lm/contacts',backend({signedIn:true}));await wait(()=>assert.ok(screen.getByRole('button',{name:'Open Maya Chen'})));assert.ok(document.querySelector('.sidebar'));assert.equal(screen.queryByRole('heading',{name:'Connecting people and ideas for a healthier future.'}),null);cleanup();show('/lm/contacts/'+contact,backend({signedIn:true}));await wait(()=>assert.ok(screen.getByRole('dialog',{name:'Contact information'})));assert.ok(screen.getByRole('heading',{name:'Maya Chen'}));});
-test('website admin routes require explicit website role, independent of Listmaker sign-in',async()=>{show('/admin',backend());await wait(()=>assert.ok(screen.getByRole('heading',{name:'Website administration'})));assert.equal(document.querySelector('.sidebar'),null);cleanup();show('/admin',backend({signedIn:true}));await wait(()=>assert.ok(screen.getByText(/Website administrator access is required/)));assert.equal(document.querySelector('.website-admin-shell'),null);cleanup();show('/admin',backend({signedIn:true,admin:true}));await wait(()=>assert.ok(screen.getByRole('heading',{name:'Your website, in your words.'})));assert.ok(screen.getByRole('navigation',{name:'Website administration'}));assert.equal(document.querySelector('.sidebar'),null)});
+test('website admin routes require explicit website role, independent of Listmaker sign-in',async()=>{show('/admin',backend());await wait(()=>assert.ok(screen.getByRole('heading',{name:'Admin login'})));assert.equal(document.querySelector('.sidebar'),null);cleanup();show('/admin',backend({signedIn:true}));await wait(()=>assert.ok(screen.getByText(/Website administrator access is required/)));assert.equal(document.querySelector('.website-admin-shell'),null);cleanup();show('/admin',backend({signedIn:true,admin:true}));await wait(()=>assert.ok(screen.getByRole('heading',{name:'Your website, in your words.'})));assert.ok(screen.getByRole('navigation',{name:'Website administration'}));assert.equal(document.querySelector('.sidebar'),null)});
 test('CMS draft save/publish updates public content; image upload, replacement and removal persist',async()=>{
  const db=backend({signedIn:true,admin:true});db.tables.website_pages=[{slug:'home',content:{headline:'Original headline',short_copy:'Original introduction'}}];db.rpcHandlers.publish_website_page=({p_slug})=>{const row=db.tables.website_pages.find(p=>p.slug===p_slug);db.tables.website_published_pages=[{slug:p_slug,content:structuredClone(row.content)}];return null};
  const original=db.from.bind(db);db.from=table=>{const q=original(table);if(table==='website_pages'){q.upsert=value=>q.update(value).eq('slug',value.slug)}return q};render(React.createElement(MemoryRouter,{},React.createElement(PageEditor,{db,slug:'home',initialImage:'https://example.com/portrait.jpg'})));await wait(()=>assert.equal(screen.getByLabelText('Headline',{exact:true}).value,'Original headline'));fireEvent.change(screen.getByLabelText('Headline',{exact:true}),{target:{value:'Published new headline'}});fireEvent.submit(screen.getByLabelText('Headline',{exact:true}).closest('form'));await wait(()=>assert.ok(screen.getByText('Draft saved. Public content has not changed.')));assert.equal(db.tables.website_published_pages,undefined);
@@ -18,3 +18,46 @@ test('authentication callback handles implicit and code flows without changing p
 
 test('reference CMS supports drafting, publishing, editing, unpublishing and deleting real entries',async()=>{const db=backend({signedIn:true,admin:true});db.tables.website_references=[];db.rpcHandlers.reorder_website_references=({p_ids})=>{p_ids.forEach((id,i)=>{db.tables.website_references.find(r=>r.id===id).position=i});return null};render(React.createElement(ReferenceEditor,{db}));fireEvent.click(screen.getByRole('button',{name:'Create reference'}));fireEvent.change(screen.getByLabelText('Reference headline'),{target:{value:'Provided reference'}});fireEvent.change(screen.getByLabelText('Short copy'),{target:{value:'Supplied words about collaboration.'}});fireEvent.change(screen.getByLabelText('Upload image'),{target:{files:[{type:'image/png',size:100,name:'reference.png'}]}});await wait(()=>assert.ok(screen.getByRole('img',{name:'Image preview'})));fireEvent.change(screen.getByLabelText('Image alternative text'),{target:{value:'Reference portrait'}});fireEvent.submit(screen.getByLabelText('Reference headline').closest('form'));await wait(()=>assert.ok(screen.getByText('Draft reference saved.')));assert.equal(db.tables.website_references[0].published,false);fireEvent.click(screen.getByRole('button',{name:'Publish reference',exact:true}));await wait(()=>assert.equal(db.tables.website_references[0].published,true));fireEvent.click(screen.getByRole('button',{name:'Edit reference'}));fireEvent.change(screen.getByLabelText('Reference headline'),{target:{value:'Updated provided reference'}});fireEvent.submit(screen.getByLabelText('Reference headline').closest('form'));await wait(()=>assert.ok(screen.getByText('Published reference saved.')));assert.equal(db.tables.website_references[0].headline,'Updated provided reference');fireEvent.click(screen.getByRole('button',{name:'Unpublish reference'}));await wait(()=>assert.equal(db.tables.website_references[0].published,false));fireEvent.click(screen.getByRole('button',{name:'Delete reference'}));await wait(()=>assert.equal(db.tables.website_references.length,0));});
 test('published references open a full accessible popup and drafts do not appear on the public page',async()=>{const db=backend();db.tables.website_references=[{id:'reference',published:true,position:1,headline:'Supplied reference',short_copy:'Short supplied copy',long_copy:'The complete supplied reference.',image_path:'ref/photo.jpg',image_alt:'Reference author'},{id:'draft',published:false,position:2,headline:'Private draft',short_copy:'Not published'}];show('/references',db);await wait(()=>assert.ok(screen.getByRole('button',{name:/Supplied reference/})));assert.equal(screen.queryByText('Private draft'),null);fireEvent.click(screen.getByRole('button',{name:/Supplied reference/}));assert.ok(screen.getByRole('dialog',{name:'Supplied reference'}));assert.ok(screen.getByText('The complete supplied reference.'));fireEvent.click(screen.getByRole('button',{name:/Close reference/}));await wait(()=>assert.equal(screen.queryByRole('dialog'),null));});
+
+test('one footer login opens both workspaces with the same session',async()=>{
+ for(const choice of [/^CRM/,/^CMS/]){
+  const db=backend({signedIn:true,admin:true});
+  const session=(await db.auth.getSession()).data.session;
+  let current=null;
+  db.auth.getSession=async()=>({data:{session:current}});
+  db.auth.signInWithPassword=async()=>({data:{session:current=session}});
+  show('/',db);
+  assert.equal(document.querySelectorAll('footer a[href="/lm"]').length,0);
+  fireEvent.click(screen.getByText('Admin login'));
+  await wait(()=>assert.ok(screen.getByLabelText('Email')));
+  fireEvent.change(screen.getByLabelText('Email'),{target:{value:'owner@example.com'}});
+  fireEvent.change(screen.getByLabelText('Password'),{target:{value:'test-password'}});
+  fireEvent.click(screen.getByText('Sign in'));
+  await wait(()=>assert.ok(screen.getByRole('button',{name:choice})));
+  fireEvent.click(screen.getByRole('button',{name:choice}));
+  await wait(()=>assert.ok(screen.getByText(choice.test('CRM')?'Keep the conversation going.':'Your website, in your words.')));
+  cleanup();
+ }
+});
+
+test('edit a routed contact, cancel deletion, then confirm removal',async()=>{
+ const db=backend({signedIn:true});
+ db.tables.contacts.push({id:'another',organization_id:org,first_name:'Other'});
+ show('/lm/contacts',db);
+ const click=async name=>{await wait(()=>assert.ok(screen.getByRole('button',{name})));fireEvent.click(screen.getByRole('button',{name}))};
+ await click('Open Maya Chen');
+ await click('Edit contact');
+ fireEvent.change(screen.getByLabelText('First name'),{target:{value:'Maria'}});
+ fireEvent.change(screen.getByLabelText('Phone'),{target:{value:'555-0123'}});
+ await click('Save changes');
+ await click('Open Maria Chen');
+ assert.equal(db.tables.contacts[0].phone,'555-0123');
+ await click('Delete contact');
+ await click('Cancel');
+ assert.equal(db.tables.contacts.length,2);
+ await click('Delete contact');
+ await click('Confirm deletion');
+ await wait(()=>assert.ok(screen.getByText('Contact deleted.')));
+ assert.deepEqual(db.tables.contacts.map(c=>c.id),['another']);
+ assert.equal(screen.queryByRole('dialog'),null);
+});

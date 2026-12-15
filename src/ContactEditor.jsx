@@ -1,0 +1,76 @@
+import React,{useState} from 'react';
+
+const fields = {
+ first_name:'First name', last_name:'Last name', email:'Email', phone:'Phone',
+ job_title:'Job title', additional_emails:'Additional emails', location:'Location',
+ source:'Source', outreach_status:'Outreach status', relationship_status:'Relationship status',
+ partner_referrals:'Partner referrals', scope_of_work:'Scope of work', notes:'Notes'
+};
+
+export default function ContactEditor({contact,companies,db,org,onDone,busy}){
+ const [mode,setMode]=useState('view');
+ const [pending,setPending]=useState(false);
+ const [error,setError]=useState('');
+ const disabled=pending||busy;
+ function change(next){setError('');setMode(next)}
+ async function commit(changes){
+  setPending(true);setError('');
+  try{
+   const table=db.from('contacts');
+   const query=changes?table.update(changes):table.delete();
+   const result=await query.eq('organization_id',org).eq('id',contact.id).select('id').maybeSingle();
+   if(result.error)throw result.error;
+   if(!result.data)throw Error('Contact unavailable or you do not have permission to make this change.');
+   onDone(changes?'Contact saved.':'Contact deleted.');
+  }catch(e){
+   setError(e.code==='23503'?'This contact is linked to other records and could not be deleted. No changes were made.':e.code==='23505'?'Another contact already uses that email address.':e.message);
+   setPending(false);
+  }
+ }
+ function save(e){
+  e.preventDefault();
+  const changes={};
+  for(const el of e.currentTarget.elements){
+   if(!el.name)continue;
+   const key=el.name,value=el.value.trim();
+   if(key==='first_name'&&!value){setError('Enter a first name.');el.focus();return}
+   if(key==='additional_emails'){
+    const emails=value.split(/[,;\n]/).map(x=>x.trim()).filter(Boolean);
+    if(emails.some(x=>!/^\S+@[^@\s]+$/.test(x))){setError('Check the additional email addresses.');el.focus();return}
+    if(JSON.stringify(emails)!==JSON.stringify(contact[key]||[]))changes[key]=emails;
+   }else if(value!==(contact[key]??''))changes[key]=value||null;
+  }
+  if(Object.keys(changes).length)commit(changes);else change('view');
+ }
+ const cancel=<button type="button" className="secondary" disabled={pending} onClick={()=>change('view')}>Cancel</button>;
+ const alert=error&&<p role="alert" className="error">{error}</p>;
+ if(mode==='delete')return <div>
+  <p>Permanently delete <strong>{[contact.first_name,contact.last_name].filter(Boolean).join(' ')||contact.email||'this contact'}</strong>? This cannot be undone.</p>
+  {alert}<div className="contact-controls">{cancel}<button disabled={disabled} className="contact-delete" onClick={()=>commit(null)}>Confirm deletion</button></div>
+ </div>;
+ if(mode==='edit')return <form onSubmit={save}>
+  <div className="form-grid">
+   {Object.entries(fields).map(([name,label])=>{
+    const value=name==='additional_emails'?(contact[name]||[]).join(', '):contact[name]??'';
+    return <label key={name}>{label}
+     {['notes','scope_of_work','partner_referrals','additional_emails'].includes(name)?
+      <textarea name={name} defaultValue={value} placeholder={name==='additional_emails'?'Separate addresses with commas':undefined}/>:
+      <input name={name} type={name==='email'?'email':name==='phone'?'tel':'text'} required={name==='first_name'} defaultValue={value}/>}
+    </label>
+   })}
+   <label>Company<select name="company_id" defaultValue={contact.company_id||''}><option value="">None</option>
+    {contact.company_id&&!companies.some(c=>c.id===contact.company_id)&&<option value={contact.company_id}>Current company</option>}
+    {companies.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+   <label>Category<select name="category" defaultValue={contact.category||''}>{!contact.category&&<option value="">Unassigned</option>}{['A','B','C'].map(c=><option key={c}>{c}</option>)}</select></label>
+  </div>
+  {alert}<div className="contact-controls"><button disabled={disabled}>Save changes</button>{cancel}</div>
+ </form>;
+ return <>
+  <div className="contact-controls"><button disabled={disabled} onClick={()=>change('edit')}>Edit contact</button><button className="contact-delete" disabled={disabled} onClick={()=>change('delete')}>Delete contact</button></div>
+  <p>{[contact.job_title,companies.find(c=>c.id===contact.company_id)?.name,contact.category&&'Category '+contact.category].filter(Boolean).join(' · ')}</p>
+  {Object.entries(fields).slice(2).map(([key,label])=>{
+   const value=key==='additional_emails'?contact[key]?.join(', '):contact[key];
+   return value?<p key={key}><strong>{label}</strong> {value}</p>:null;
+  })}
+ </>;
+}
