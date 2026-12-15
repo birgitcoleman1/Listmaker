@@ -23,6 +23,14 @@ export function companyContact(notes=''){
  const fields=readNotes(notes);
  const emails=[...new Set((fields.info||[]).join(' ').match(address)||[])];
  if(fields.person?.length===1&&emails.length===1)add(fields.person[0].replace(/,\s*(CEO|Founder|President)$/i,''),emails[0]);
+ if(!pairs.size){
+  const lines=(notes||'').split(/\r?\n/).map(line=>line.replace(/^(?:[A-Z]{1,2}|contact|name|email|e-mail):\s*/i,'').trim());
+  const exact=lines.filter(line=>line.match(address)?.[0]===line);
+  if(exact.length===1){
+   const i=lines.indexOf(exact[0]);
+   if(i>0&&person.test(lines[i-1])&&!/^(?:company|organization):/i.test((notes||'').split(/\r?\n/)[i-1]))add(lines[i-1],exact[0]);
+  }
+ }
  return pairs.size===1?[...pairs.values()][0]:null;
 }
 

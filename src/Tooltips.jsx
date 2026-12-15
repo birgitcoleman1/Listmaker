@@ -7,6 +7,8 @@ const help={
  'run cleanup':'Check only this record and preview suggestions without saving.',
  'close cleanup':'Dismiss the suggestions without changing this record.',
  'apply cleanup':'Save the proposed changes to this record only.',
+ 'address':'Enter the company’s physical or mailing address.',
+ 'import notes':'Show remaining details from the imported spreadsheet.',
  'original import notes':'Expand the original spreadsheet details for this record.',
  'source notes':'Compare the suggested fields with the imported text.',
  'overview':'See upcoming tasks, open deals and contact totals.',
@@ -165,6 +167,7 @@ export function hintFor(el){
  const raw=el.getAttribute('aria-label')||label?.firstChild?.textContent||el.getAttribute('placeholder')||el.textContent;
  const key=raw.replace(/^[^\p{L}\d]+|[\s*→↗]+$/gu,'').replaceAll('_',' ').replace(/\s+/g,' ').toLowerCase();
  if(el.closest('.clean-row')&&el.type==='checkbox')return 'Include this record in the cleanup batch.';
+ if(key.startsWith('use for '))return 'Save this website on the named company and remove its resolved URL from these notes.';
  if(key.startsWith('apply to '))return 'Review the number of selected records before saving.';
  if(el.matches('.contact-tile'))return 'Open this contact to edit details or review emails and history.';
  if(el.closest('.category-picker'))return 'Choose the follow-up priority and matching workflow.';
