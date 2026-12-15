@@ -42,6 +42,8 @@ test('one footer login opens both workspaces with the same session',async()=>{
 
 test('edit a routed contact, cancel deletion, then confirm removal',async()=>{
  const db=backend({signedIn:true});
+ db.tables.activities=[{id:'a',organization_id:org,contact_id:contact,kind:'note',description:'Keep this note',created_at:'2026-01-01'}];
+ db.tables.email_messages=[{id:'m',organization_id:org,contact_id:contact,direction:'inbound',subject:'Keep this email',created_at:'2026-01-02'}];
  db.tables.contacts.push({id:'another',organization_id:org,first_name:'Other'});
  show('/lm/contacts',db);
  const click=async name=>{await wait(()=>assert.ok(screen.getByRole('button',{name})));fireEvent.click(screen.getByRole('button',{name}))};
@@ -57,7 +59,19 @@ test('edit a routed contact, cancel deletion, then confirm removal',async()=>{
  assert.equal(db.tables.contacts.length,2);
  await click('Delete contact');
  await click('Confirm deletion');
- await wait(()=>assert.ok(screen.getByText('Contact deleted.')));
- assert.deepEqual(db.tables.contacts.map(c=>c.id),['another']);
- assert.equal(screen.queryByRole('dialog'),null);
+ await wait(()=>assert.ok(screen.getByText('Moved to Deleted contacts. History preserved.')));
+ await wait(()=>assert.equal(screen.queryByRole('button',{name:'Open Maria Chen'}),null));
+ assert.equal(db.tables.contacts.length,2);
+ cleanup();
+ show('/lm/contacts',db);
+ await click('Deleted contacts');
+ await click('Open Maria Chen');
+ await wait(()=>assert.ok(screen.getByText(/Keep this email/)));
+ assert.ok(screen.getByText(/Keep this note/));
+ await click('Restore contact');
+ await wait(()=>assert.ok(screen.getByText('Contact restored.')));
+ await click('Active contacts');
+ await click('Open Maria Chen');
+ await wait(()=>assert.ok(screen.getByText(/Keep this email/)));
+ assert.ok(screen.getByText(/Keep this note/));
 });

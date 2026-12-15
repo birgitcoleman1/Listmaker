@@ -1,3 +1,4 @@
+import {changeVisibility} from './contact-history.js';
 import React,{useState} from 'react';
 
 const fields = {
@@ -7,7 +8,7 @@ const fields = {
  partner_referrals:'Partner referrals', scope_of_work:'Scope of work', notes:'Notes'
 };
 
-export default function ContactEditor({contact,companies,db,org,onDone,busy}){
+export default function ContactEditor({contact,companies,db,org,onDone,busy,stop}){
  const [mode,setMode]=useState('view');
  const [pending,setPending]=useState(false);
  const [error,setError]=useState('');
@@ -16,14 +17,18 @@ export default function ContactEditor({contact,companies,db,org,onDone,busy}){
  async function commit(changes){
   setPending(true);setError('');
   try{
-   const table=db.from('contacts');
-   const query=changes?table.update(changes):table.delete();
+   if(!changes){
+    await changeVisibility(db,org,contact,!contact.deleted,stop);
+    onDone(contact.deleted?'Contact restored.':'Moved to Deleted contacts. History preserved.');
+    return;
+   }
+   const query=db.from('contacts').update(changes);
    const result=await query.eq('organization_id',org).eq('id',contact.id).select('id').maybeSingle();
    if(result.error)throw result.error;
    if(!result.data)throw Error('Contact unavailable or you do not have permission to make this change.');
-   onDone(changes?'Contact saved.':'Contact deleted.');
+   onDone('Contact saved.');
   }catch(e){
-   setError(e.code==='23503'?'This contact is linked to other records and could not be deleted. No changes were made.':e.code==='23505'?'Another contact already uses that email address.':e.message);
+   setError(e.code==='23505'?'Another contact already uses that email address.':e.message);
    setPending(false);
   }
  }
@@ -45,7 +50,7 @@ export default function ContactEditor({contact,companies,db,org,onDone,busy}){
  const cancel=<button type="button" className="secondary" disabled={pending} onClick={()=>change('view')}>Cancel</button>;
  const alert=error&&<p role="alert" className="error">{error}</p>;
  if(mode==='delete')return <div>
-  <p>Permanently delete <strong>{[contact.first_name,contact.last_name].filter(Boolean).join(' ')||contact.email||'this contact'}</strong>? This cannot be undone.</p>
+  <p>Move <strong>{[contact.first_name,contact.last_name].filter(Boolean).join(' ')||contact.email||'this contact'}</strong> to Deleted contacts? Emails, notes and linked records will stay available. Active follow-ups will stop. You can restore this contact later.</p>
   {alert}<div className="contact-controls">{cancel}<button disabled={disabled} className="contact-delete" onClick={()=>commit(null)}>Confirm deletion</button></div>
  </div>;
  if(mode==='edit')return <form onSubmit={save}>
@@ -66,7 +71,7 @@ export default function ContactEditor({contact,companies,db,org,onDone,busy}){
   {alert}<div className="contact-controls"><button disabled={disabled}>Save changes</button>{cancel}</div>
  </form>;
  return <>
-  <div className="contact-controls"><button disabled={disabled} onClick={()=>change('edit')}>Edit contact</button><button className="contact-delete" disabled={disabled} onClick={()=>change('delete')}>Delete contact</button></div>
+  {contact.deleted?<><p>Deleted contact. Restoring will not restart workflows.</p>{alert}<button disabled={disabled} onClick={()=>commit(null)}>Restore contact</button></>:<div className="contact-controls"><button disabled={disabled} onClick={()=>change('edit')}>Edit contact</button><button className="contact-delete" disabled={disabled} onClick={()=>change('delete')}>Delete contact</button></div>}
   <p>{[contact.job_title,companies.find(c=>c.id===contact.company_id)?.name,contact.category&&'Category '+contact.category].filter(Boolean).join(' · ')}</p>
   {Object.entries(fields).slice(2).map(([key,label])=>{
    const value=key==='additional_emails'?contact[key]?.join(', '):contact[key];
