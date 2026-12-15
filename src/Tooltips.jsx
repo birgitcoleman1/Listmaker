@@ -1,6 +1,16 @@
 import React,{useEffect,useState} from 'react';
 
 const help={
+ 'preview cleanup':'See a sample of proposed changes without saving them.',
+ 'close cleanup':'Hide cleanup suggestions without applying further changes.',
+ 'sample of 5':'Try up to five clear matches before processing a larger batch.',
+ 'all ready':'Select all clear matches, including rows beyond the preview.',
+ 'needs review':'See ambiguous records that are excluded from automatic updates.',
+ 'review record':'Open the full record to resolve uncertain details manually.',
+ 'confirm updates':'Save the selected changes in this workspace.',
+ 'show more suggestions':'Show the next group of proposed changes.',
+ 'original import notes':'Expand the original spreadsheet details for this record.',
+ 'source notes':'Compare the suggested fields with the imported text.',
  'overview':'See upcoming tasks, open deals and contact totals.',
  'home':'Return to your overview and upcoming tasks.',
  'contacts':'Find people, edit their details and review past conversations.',
@@ -156,6 +166,8 @@ export function hintFor(el){
  const label=el.closest('label');
  const raw=el.getAttribute('aria-label')||label?.firstChild?.textContent||el.getAttribute('placeholder')||el.textContent;
  const key=raw.replace(/^[^\p{L}\d]+|[\s*→↗]+$/gu,'').replaceAll('_',' ').replace(/\s+/g,' ').toLowerCase();
+ if(el.closest('.clean-row')&&el.type==='checkbox')return 'Include this record in the cleanup batch.';
+ if(key.startsWith('apply to '))return 'Review the number of selected records before saving.';
  if(el.matches('.contact-tile'))return 'Open this contact to edit details or review emails and history.';
  if(el.closest('.category-picker'))return 'Choose the follow-up priority and matching workflow.';
  if(el.matches('.formatted-email a'))return 'Open the linked destination in a new tab.';

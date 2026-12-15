@@ -47,3 +47,25 @@ button,input,select,textarea{min-height:44px}button:focus-visible,input:focus-vi
 .tooltip-setting[aria-checked=false] span{background:#e1e6e4;color:#495953}
 #lm-tooltip{position:fixed;z-index:2147483647;max-width:min(280px,calc(100vw - 16px));background:#102f28;color:white;padding:9px 12px;border-radius:8px;font:14px/1.45 'DM Sans',sans-serif;pointer-events:none;box-shadow:0 4px 18px #112e2426;overflow-wrap:anywhere}
 @media(max-width:800px){.sidebar-footer{display:none}.mobile-more .tooltip-setting{margin:14px 0}}
+
+.overview-totals{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:6px;color:#537365}
+.overview-totals button{padding:3px 0;background:transparent;color:#245d48;font-size:15px}
+.overview-totals button:hover{text-decoration:underline}
+.cleanup h3{margin:0 0 4px;font-size:19px}
+.cleanup small,.import-detail summary{font-size:13px;color:#516d60}
+.clean-bar,.clean-action{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.clean-bar>div:first-child,.clean-bar>strong,.clean-bar>label{margin-right:auto}
+.clean-bar button,.clean-action button{padding:10px 13px;font-size:14px}
+.clean-action{padding:12px;background:#edf4e7;border-radius:9px;margin-top:16px}
+.clean-action span{margin-right:auto}
+.clean-row{border-top:1px solid #dce5da;margin:16px 0;padding-top:15px;overflow-wrap:anywhere}
+.clean-row label{display:flex;align-items:center;gap:10px;text-transform:none;font-size:16px;font-weight:600}
+.clean-row input{width:18px;height:18px;accent-color:#205b49;flex-shrink:0}
+.clean-diff{display:grid;grid-template-columns:120px 1fr 1fr;gap:12px;font-size:14px;padding:6px 0}
+.clean-diff small{text-transform:capitalize}
+.clean-diff span{color:#62786c}
+.clean-diff strong{color:#245d48}
+.import-detail{margin-top:8px}
+.import-detail summary{cursor:pointer;width:fit-content}
+.clean-text{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:650px){.clean-diff{grid-template-columns:1fr;gap:3px}.overview-totals{gap:5px}.overview-totals button{font-size:14px}}

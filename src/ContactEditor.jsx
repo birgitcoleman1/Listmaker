@@ -1,3 +1,4 @@
+import {RecordNotes} from './Cleanup.jsx';
 import {changeVisibility} from './contact-history.js';
 import React,{useState} from 'react';
 
@@ -75,6 +76,7 @@ export default function ContactEditor({contact,companies,db,org,onDone,busy,stop
   <p>{[contact.job_title,companies.find(c=>c.id===contact.company_id)?.name,contact.category&&'Category '+contact.category].filter(Boolean).join(' · ')}</p>
   {Object.entries(fields).slice(2).map(([key,label])=>{
    const value=key==='additional_emails'?contact[key]?.join(', '):contact[key];
+   if(key==='notes')return <RecordNotes key={key} notes={value}/>;
    return value?<p key={key}><strong>{label}</strong> {value}</p>:null;
   })}
  </>;
