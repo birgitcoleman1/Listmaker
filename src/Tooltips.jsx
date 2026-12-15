@@ -1,14 +1,9 @@
 import React,{useEffect,useState} from 'react';
 
 const help={
- 'preview cleanup':'See a sample of proposed changes without saving them.',
- 'close cleanup':'Hide cleanup suggestions without applying further changes.',
- 'sample of 5':'Try up to five clear matches before processing a larger batch.',
- 'all ready':'Select all clear matches, including rows beyond the preview.',
- 'needs review':'See ambiguous records that are excluded from automatic updates.',
- 'review record':'Open the full record to resolve uncertain details manually.',
- 'confirm updates':'Save the selected changes in this workspace.',
- 'show more suggestions':'Show the next group of proposed changes.',
+ 'run cleanup':'Check only this record and preview suggestions without saving.',
+ 'close cleanup':'Dismiss the suggestions without changing this record.',
+ 'apply cleanup':'Save the proposed changes to this record only.',
  'original import notes':'Expand the original spreadsheet details for this record.',
  'source notes':'Compare the suggested fields with the imported text.',
  'overview':'See upcoming tasks, open deals and contact totals.',

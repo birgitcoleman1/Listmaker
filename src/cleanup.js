@@ -53,12 +53,12 @@ function indexBy(list,get){
  }
  return index;
 }
-export function cleanupPlan(companies,contacts){
+export function cleanupPlan(companies,contacts,target){
  const index=indexBy(companies,r=>key(companyParts(r.name).name));
  const emails=new Set(contacts.flatMap(r=>[r.email,...(r.additional_emails||[])]).filter(Boolean).map(e=>clean(e).toLowerCase()));
  const byId=new Map(companies.map(c=>[c.id,c]));
  const companyRows=[],contactRows=[];
- for(const row of companies){
+ for(const row of (target!==undefined?companies.filter(c=>c.id===target):companies)){
   const {name,detail}=companyParts(row.name),notes=readNotes(row.notes);
   const changes={},flags=[];
   const matches=index.get(key(name))||[];
