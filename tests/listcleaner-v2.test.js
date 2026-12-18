@@ -1,3 +1,4 @@
+import { planRun, executeRun } from "../src/autopilot.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -83,6 +84,23 @@ for (const [variable, count] of [
           .filter((r) => r.sheet === "Log")
           .every((r) => r.type === "Excluded"),
       );
+      const workspace = count === 8 ? "BeyondSpirits" : "BeyondBrands";
+      const plan = planRun(rows, [], [], workspace);
+      const done = await executeRun(plan, async (batch) => {
+        assert.ok(
+          batch.every(
+            (r) =>
+              r.approved &&
+              r.automatic &&
+              r.workspace === workspace &&
+              ["Contact", "Company"].includes(r.type),
+          ),
+        );
+        return { data: { imported: batch.length, skipped: 0 } };
+      });
+      assert.ok(done.imported > 100);
+      assert.ok(plan.every((r) => r.done || r.why || r.type === "Excluded"));
+      console.log("Automatic records", done.imported);
       if (count === 8) {
         assert.deepEqual(
           [
@@ -140,3 +158,57 @@ for (const [variable, count] of [
     },
   );
 }
+test("Autopilot holds both sides of a conflict and isolates workspace and CRM mismatches", () => {
+  const rows = analyzeBook(
+    [
+      {
+        name: "BCB26",
+        matrix: [
+          ["Company", "People", "Email"],
+          ["Demo", "Jane Smith", "jane@demo.org"],
+          ["Demo", "Jane Smith", "jane@demo.org"],
+        ],
+      },
+    ],
+    "ListMaker_BS_Import.xlsx",
+  );
+  assert.ok(planRun(rows, [], [], "BeyondSpirits").every((r) => !r.automatic));
+  assert.ok(!planRun(rows.slice(0, 1), [], [], "BeyondBrands")[0].automatic);
+  const crm = {
+    id: "known",
+    first_name: "Jane",
+    last_name: "Smith",
+    email: "jane@demo.org",
+  };
+  assert.equal(
+    planRun(rows.slice(0, 1), [crm], [], "BeyondSpirits")[0].link,
+    "crm:known",
+  );
+  assert.ok(
+    !planRun(
+      rows.slice(0, 1),
+      [{ ...crm, last_name: "Jones" }],
+      [],
+      "BeyondSpirits",
+    )[0].automatic,
+  );
+});
+test("Batches continue past a row conflict and stop on a permission error", async () => {
+  const rows = Array.from({ length: 205 }, (_, id) => ({
+    id,
+    automatic: true,
+  }));
+  const done = await executeRun(rows, async (batch) =>
+    batch.some((r) => r.id === 12)
+      ? { error: { code: "23505" } }
+      : { data: { imported: batch.length, skipped: 0 } },
+  );
+  assert.equal(done.imported, 204);
+  assert.ok(rows[12].why && !rows[12].done);
+  await assert.rejects(
+    executeRun([{ automatic: true }], async () => ({
+      error: { code: "42501" },
+    })),
+    { code: "42501" },
+  );
+});

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { readSpreadsheet } from "./import-model.js";
 import { analyzeBook, matchRows, classify } from "./cleaner.js";
+import { planRun, executeRun } from "./autopilot.js";
 const types = ["Contact", "Company", "Event", "Lost & Found", "Excluded"];
 const fields = [
   "first_name",
@@ -61,7 +62,8 @@ export default function WorkbookReview({
   api,
   onImported,
 }) {
-  const [items, set] = useState([]),
+  const [file, choose] = useState(null),
+    [items, set] = useState([]),
     [sheets, inventory] = useState([]),
     [sheet, select] = useState(""),
     [filter, show] = useState("All"),
@@ -69,7 +71,18 @@ export default function WorkbookReview({
     [page, go] = useState(0),
     [busy, lock] = useState(false),
     [message, tell] = useState("");
-  const rows = useMemo(() => matchRows(items, contacts), [items, contacts]);
+  const rows = useMemo(
+    () =>
+      matchRows(
+        items.filter((r) => !r.done && r.type !== "Excluded"),
+        contacts,
+      ),
+    [items, contacts],
+  );
+  const complete = items.filter((r) => r.done === "Processed").length;
+  const excluded = items.filter(
+    (r) => r.type === "Excluded" || r.done === "Skipped",
+  ).length;
   const approved = rows.filter((r) => r.approved);
   const filters = {
     All: () => true,
@@ -79,7 +92,11 @@ export default function WorkbookReview({
     Tasks: (r) => !!r.task,
     Deals: (r) => !!r.deal,
     "Other workspace": (r) => workspace !== r.workspace,
-    ...Object.fromEntries(types.map((t) => [t, (r) => r.type === t])),
+    ...Object.fromEntries(
+      types
+        .filter((t) => t !== "Excluded")
+        .map((t) => [t, (r) => r.type === t]),
+    ),
   };
   const list = rows.filter(
     (r) =>
@@ -122,17 +139,41 @@ export default function WorkbookReview({
         !confirm("Replace the current review? Export first to keep a copy."))
     )
       return;
+    tell("Reading every sheet…");
     const book = await readSpreadsheet(await file.arrayBuffer(), file.name);
     if (book.some((s) => s.matrix.length >= 5021))
       throw Error("Split sheets with 5,021 or more rows before reviewing.");
     const result = analyzeBook(book, file.name);
     if (!result.length) throw Error("No records detected");
     inventory(book.map((s) => s.name));
-    set(result);
+    const plan = planRun(result, contacts, companies, workspace);
+    let totals;
+    try {
+      totals = await executeRun(
+        plan,
+        (p_rows) => db.rpc("import_listcleaner", { p_org: org, p_rows }),
+        (n, total) =>
+          tell("Processing " + n + " of " + total + " clear records…"),
+      );
+    } catch (e) {
+      if (plan.some((r) => r.done)) await onImported?.();
+      throw Error(
+        "Run stopped. " +
+          plan.filter((r) => r.done).length +
+          " records processed this run. Run the same file again to resume. " +
+          e.message,
+      );
+    }
+    set(plan);
+    choose(null);
+    tell(
+      totals.imported + " imported · " + totals.skipped + " already processed",
+    );
     go(0);
     select("");
     show("All");
     search("");
+    if (plan.some((r) => r.done)) await onImported?.();
   }
   async function save() {
     const X = await import("xlsx"),
@@ -143,7 +184,7 @@ export default function WorkbookReview({
         X.utils.json_to_sheet(
           records.map(({ matches, original, ...r }) => ({
             ...r,
-            matches: matches.map(linkId).join("; "),
+            matches: (matches || []).map(linkId).join("; "),
             original: JSON.stringify(original),
           })),
         ),
@@ -151,9 +192,12 @@ export default function WorkbookReview({
       );
     }
     add("Approved", approved);
-    add("All review", rows);
+    add("All review", [
+      ...rows,
+      ...items.filter((r) => r.done || r.type === "Excluded"),
+    ]);
     add("Lost and Found", rows.filter(filters["Lost & Found"]));
-    add("Excluded", rows.filter(filters.Excluded));
+    add("Excluded", items.filter(filters.Excluded));
     X.writeFile(book, "ListCleaner-Review.xlsx");
   }
   async function commit() {
@@ -198,125 +242,142 @@ export default function WorkbookReview({
     <section className="panel">
       <h3>ListCleaner 2.0</h3>
       <p>
-        Review every sheet in this tab. Export before leaving. Only approved
-        records go to <strong>{workspace}</strong>. New contacts require lead
-        review. No emails or workflows start here.
+        Choose a file and start. Clear records and their events go straight into{" "}
+        <strong>{workspace}</strong>. Only uncertain records need your
+        attention. No emails or workflows start.
       </p>
       <label>
-        Analyze a workbook
+        Choose workbook
         <input
           type="file"
           disabled={busy}
           accept=".xlsx,.xls,.csv"
           onChange={(e) => {
-            const file = e.target.files[0];
+            choose(e.target.files[0]);
             e.target.value = "";
-            run(() => upload(file));
           }}
         />
       </label>
-      {busy && <p role="status">Working…</p>}
+      {file && <p>{file.name}</p>}
+      <button
+        disabled={!file || busy || !workspace || !org}
+        onClick={() => run(() => upload(file))}
+      >
+        {busy ? "Working…" : "Start ListCleaner"}
+      </button>
+      {busy && <p>Keep this page open until the run finishes.</p>}
       {message && <p role="status">{message}</p>}
-      {!!items.length && (
+      {!busy && !!items.length && (
         <>
           <h4>
-            {items[0].file} · {sheets.length} sheets · {rows.length} candidates
+            {rows.length
+              ? rows.length + " need your attention"
+              : "All done — nothing to review"}
           </h4>
-          <details>
-            <summary>
-              {eventNames.length} proposed events across the workbook
-            </summary>
-            {eventNames.map((e) => (
-              <p key={e}>
-                {e} ·{" "}
-                {events.some((x) => same(x.name, e))
-                  ? "Existing"
-                  : "New if approved"}
-              </p>
-            ))}
-          </details>
-          <div className="form-grid">
-            <label>
-              Sheet
-              <select
-                value={sheet}
-                onChange={(e) => {
-                  select(e.target.value);
-                  go(0);
-                }}
-              >
-                <option value="">All sheets</option>
-                {sheets.map((s) => (
-                  <option key={s} value={s}>
-                    {s} · {classify(s)} (
-                    {rows.filter((r) => r.sheet === s).length})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Review queue
-              <select
-                value={filter}
-                onChange={(e) => {
-                  show(e.target.value);
-                  go(0);
-                }}
-              >
-                {Object.entries(filters).map(([t, test]) => (
-                  <option key={t} value={t}>
-                    {t} (
-                    {
-                      rows.filter(
-                        (r) => (!sheet || sheet === r.sheet) && test(r),
-                      ).length
-                    }
-                    )
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Search
-              <input
-                value={query}
-                onChange={(e) => {
-                  search(e.target.value);
-                  go(0);
-                }}
-              />
-            </label>
-          </div>
-          <div className="contact-controls">
-            <button disabled={busy} onClick={() => run(save)}>
-              Export full review
-            </button>
-            <button
-              disabled={busy || !approved.length || approved.length > 1000}
-              onClick={() => run(commit)}
-            >
-              Import approved ({approved.length})
-            </button>
-          </div>
           <p>
-            Up to 1,000 approvals per import across all sheets. Separate events
-            with a semicolon. Clear an event to omit it.
+            {items[0].file} · {sheets.length} sheets · {complete} processed ·{" "}
+            {excluded} excluded
           </p>
-          <div className="contact-controls">
-            <button disabled={!offset} onClick={() => go(offset - 1)}>
-              Previous
-            </button>
-            <span>
-              {list.length ? offset * 15 + 1 : 0}–{offset * 15 + visible.length}{" "}
-              of {list.length}
-            </span>
-            <button
-              disabled={(offset + 1) * 15 >= list.length}
-              onClick={() => go(offset + 1)}
-            >
-              Next
-            </button>
-          </div>
+          <details>
+            <summary>Filters and export</summary>
+            <details>
+              <summary>
+                {eventNames.length} proposed events across the workbook
+              </summary>
+              {eventNames.map((e) => (
+                <p key={e}>
+                  {e} ·{" "}
+                  {events.some((x) => same(x.name, e))
+                    ? "Existing"
+                    : "New if approved"}
+                </p>
+              ))}
+            </details>
+            <div className="form-grid">
+              <label>
+                Sheet
+                <select
+                  value={sheet}
+                  onChange={(e) => {
+                    select(e.target.value);
+                    go(0);
+                  }}
+                >
+                  <option value="">All sheets</option>
+                  {sheets.map((s) => (
+                    <option key={s} value={s}>
+                      {s} · {classify(s)} (
+                      {rows.filter((r) => r.sheet === s).length})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Review queue
+                <select
+                  value={filter}
+                  onChange={(e) => {
+                    show(e.target.value);
+                    go(0);
+                  }}
+                >
+                  {Object.entries(filters).map(([t, test]) => (
+                    <option key={t} value={t}>
+                      {t} (
+                      {
+                        rows.filter(
+                          (r) => (!sheet || sheet === r.sheet) && test(r),
+                        ).length
+                      }
+                      )
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Search
+                <input
+                  value={query}
+                  onChange={(e) => {
+                    search(e.target.value);
+                    go(0);
+                  }}
+                />
+              </label>
+            </div>
+            <div className="contact-controls">
+              <button disabled={busy} onClick={() => run(save)}>
+                Export full review
+              </button>
+            </div>
+          </details>
+          {!!approved.length && (
+            <div className="contact-controls">
+              <button
+                disabled={busy || !approved.length || approved.length > 1000}
+                onClick={() => run(commit)}
+              >
+                Import approved ({approved.length})
+              </button>
+            </div>
+          )}
+          {list.length > 15 && (
+            <div className="contact-controls">
+              <button disabled={!offset} onClick={() => go(offset - 1)}>
+                Previous
+              </button>
+              <span>
+                {list.length ? offset * 15 + 1 : 0}–
+                {offset * 15 + visible.length} of {list.length}
+              </span>
+              <button
+                disabled={(offset + 1) * 15 >= list.length}
+                onClick={() => go(offset + 1)}
+              >
+                Next
+              </button>
+            </div>
+          )}
           {visible.map((r) => {
             const reason = issue(r, workspace);
             return (
@@ -335,7 +396,7 @@ export default function WorkbookReview({
                     : ""}
                 </h4>
                 <p>
-                  {r.type} · {r.workspace} · {r.events} {r.warning}{" "}
+                  {r.why || r.warning} · {r.type} · {r.workspace} {r.events}{" "}
                   {r.matches.length ? " · Possible duplicate" : ""}
                 </p>
                 <details>
@@ -356,9 +417,11 @@ export default function WorkbookReview({
                           })
                         }
                       >
-                        {types.map((t) => (
-                          <option key={t}>{t}</option>
-                        ))}
+                        {types
+                          .filter((t) => t !== "Excluded")
+                          .map((t) => (
+                            <option key={t}>{t}</option>
+                          ))}
                       </select>
                     </label>
                     {r.workspace !== workspace && (
@@ -477,6 +540,13 @@ export default function WorkbookReview({
                     )}
                   </fieldset>
                 </details>
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => change(r, { done: "Skipped" })}
+                >
+                  Skip
+                </button>
                 {reason && <p>{reason}</p>}
                 <label>
                   <input
