@@ -294,16 +294,37 @@ export function analyzeBook(book, file) {
           /internship|volunteering|do not contact|unsubscribe/i.test(text);
         const ambiguous = eventsFor(sheet).length > 1;
         const choices = names.length ? names : [""];
-        choices.forEach((name, n) => {
-          const [first_name, ...rest] = name.split(/\s+/);
-          const email = selectAddress(
+        // In a pair like "Alex & June Smith", share the one supplied surname.
+        const supplied = names.filter((name) => /\s/.test(name));
+        const family =
+          names.length === 2 && supplied.length === 1 && !get("last_name")
+            ? supplied[0].split(/\s+/).slice(1).join(" ")
+            : "";
+        const assigned = choices.map((_, n) =>
+          selectAddress(
             names,
             n,
             emails,
             /[+&;]|\band\b/i.test(rawPerson.replace(/\([^)]*\)/g, ""))
               ? []
               : direct,
-          );
+          ),
+        );
+        const verifiedSplit =
+          names.length > 1 &&
+          emails.length === names.length &&
+          direct.length === emails.length &&
+          new Set(assigned).size === names.length &&
+          assigned.every((address, index) => {
+            const first = key(names[index].split(/\s+/)[0]);
+            return (
+              address && first.length >= 3 && address.split("@")[0] === first
+            );
+          });
+        choices.forEach((name, n) => {
+          const [first_name, ...rest] = name.split(/\s+/);
+          const email = assigned[n];
+          const inferredSurname = !rest.length && !!family;
           const type = excluded
             ? "Excluded"
             : directory && get("event")
@@ -328,10 +349,12 @@ export function analyzeBook(book, file) {
             type,
             original: values,
             first_name,
-            last_name: get("last_name") || rest.join(" "),
+            last_name: get("last_name") || rest.join(" ") || family,
+            inferredSurname,
             company,
             email,
             emailCandidates: emails,
+
             phone: get("phone"),
             job_title:
               get("job_title") ||
@@ -354,6 +377,9 @@ export function analyzeBook(book, file) {
             warning: [
               values.some((v) => /[^\s@]+@[^\s@]+@[^\s@]+/.test(v))
                 ? "Malformed email"
+                : "",
+              inferredSurname && !verifiedSplit
+                ? "Confirm shared surname and email"
                 : "",
               shifted ? "Check changed columns" : "",
               email && !direct.includes(email) ? "Check email in notes" : "",

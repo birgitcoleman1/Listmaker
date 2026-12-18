@@ -275,3 +275,38 @@ test("Keep mailto recipients inside the right table and ignore link subject", as
     "Write",
   );
 });
+test("Two distinct personal inboxes qualify a split with a shared family name", () => {
+  const parse = (emails) =>
+    planRun(
+      analyzeBook(
+        [
+          {
+            name: "Partners",
+            matrix: [
+              ["Company", "People", "Email"],
+              ["Demo", "Alex & June Smith", emails],
+            ],
+          },
+        ],
+        "demo",
+      ),
+      [],
+      [],
+      "BeyondSpirits",
+    );
+  const pair = parse("june@example.org, alex@example.org");
+  assert.deepEqual(
+    pair.map((r) => [r.first_name, r.last_name, r.email, r.automatic]),
+    [
+      ["Alex", "Smith", "alex@example.org", true],
+      ["June", "Smith", "june@example.org", true],
+    ],
+  );
+  for (const emails of [
+    "team@example.org",
+    "alex@example.org",
+    "alex@example.org,office@example.org",
+    "alex@example.org,alex@example.org",
+  ])
+    assert.ok(!parse(emails)[0].automatic);
+});

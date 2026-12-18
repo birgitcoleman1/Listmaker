@@ -1,3 +1,6 @@
+import { analyzeBook } from "../src/cleaner.js";
+import { planRun, executeRun } from "../src/autopilot.js";
+import { readSpreadsheet } from "../src/import-model.js";
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -117,6 +120,54 @@ insert into organizations(id,name) values ('${org}','Test');insert into organiza
       },
       { first_name: "Test", email: "test@example.org", additional_emails: [] },
     ],
+  );
+  // Simulate the earlier partial import, then process the same workbook twice.
+  const file = process.env.LC_SPIRITS || "ListMaker_BS_Import.xlsx";
+  const book = process.env.LC_SPIRITS
+    ? await readSpreadsheet(fs.readFileSync(file), file, { emailLinks: true })
+    : [
+        {
+          name: "BevNet+25",
+          matrix: [
+            ["Company", "People", "Email", "Follow Ups"],
+            ...Array(8).fill([]),
+            [
+              "Demo",
+              "Alex & June Smith",
+              "june@example.org, alex@example.org",
+              "Follow UP Needed",
+            ],
+          ],
+        },
+      ];
+  const pair = analyzeBook(book, file).filter(
+    (x) => x.sheet === "BevNet+25" && x.row === 10,
+  );
+  assert.equal(pair.length, 2);
+  const plan = planRun(pair, [], [], "BeyondSpirits");
+  assert.ok(plan.every((x) => x.automatic && x.task === "Follow UP Needed"));
+  const write = async (group) => ({ data: await send(group) });
+  assert.equal((await executeRun([plan[1]], write)).imported, 1);
+  const retry = async () => {
+    const existing = (
+      await db.query("select id,first_name,last_name,email from contacts")
+    ).rows;
+    return executeRun(planRun(pair, existing, [], "BeyondSpirits"), write);
+  };
+  assert.deepEqual(await retry(), { imported: 1, skipped: 1 });
+  assert.deepEqual(await retry(), { imported: 0, skipped: 2 });
+  const result = (
+    await db.query(
+      "select c.first_name,c.last_name,c.email from contacts c join companies f on c.company_id=f.id join contact_events ce on ce.contact_id=c.id join events e on e.id=ce.event_id where f.name=$1 and e.name='BevNet 2025'",
+      [pair[0].company],
+    )
+  ).rows;
+  assert.equal(result.length, 2);
+  assert.ok(
+    result.every((x) => x.last_name && x.last_name === pair[1].last_name),
+  );
+  assert.ok(
+    result.every((x) => x.email.split("@")[0] === x.first_name.toLowerCase()),
   );
   await db.exec(
     "reset role; update organization_members set role='viewer';set role authenticated",
