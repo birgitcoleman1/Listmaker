@@ -1,4 +1,9 @@
-import { addresses, selectAddress, nameMatches } from "./lead-email.js";
+import {
+  coworkers,
+  addresses,
+  selectAddress,
+  nameMatches,
+} from "./lead-email.js";
 import { normalizeHeader } from "./import-model.js";
 const clean = (x) => String(x ?? "").trim();
 const key = (x) => clean(x).toLowerCase().replace(/\s+/g, " ");
@@ -293,7 +298,7 @@ export function analyzeBook(book, file) {
           kind === "Excluded" ||
           /internship|volunteering|do not contact|unsubscribe/i.test(text);
         const ambiguous = eventsFor(sheet).length > 1;
-        const choices = names.length ? names : [""];
+        const choices = names.length ? [...names] : [""];
         // In a pair like "Alex & June Smith", share the one supplied surname.
         const supplied = names.filter((name) => /\s/.test(name));
         const family =
@@ -321,10 +326,24 @@ export function analyzeBook(book, file) {
               address && first.length >= 3 && address.split("@")[0] === first
             );
           });
+        const extras =
+          excluded || directory
+            ? []
+            : coworkers(values, emails, names, assigned, company);
+        const expanded =
+          extras.length > 0 &&
+          new Set([...assigned, ...extras.map((x) => x.email)]).size ===
+            emails.length;
+        for (const extra of extras) {
+          choices.push(extra.first);
+          assigned.push(extra.email);
+        }
         choices.forEach((name, n) => {
+          const fromEmail =
+            extras.length > 0 && n >= choices.length - extras.length;
           const [first_name, ...rest] = name.split(/\s+/);
           const email = assigned[n];
-          const inferredSurname = !rest.length && !!family;
+          const inferredSurname = !fromEmail && !rest.length && !!family;
           const type = excluded
             ? "Excluded"
             : directory && get("event")
@@ -349,16 +368,21 @@ export function analyzeBook(book, file) {
             type,
             original: values,
             first_name,
-            last_name: get("last_name") || rest.join(" ") || family,
+            last_name: fromEmail
+              ? ""
+              : get("last_name") || rest.join(" ") || family,
+            fromEmail,
+            expanded,
             inferredSurname,
             company,
             email,
             emailCandidates: emails,
 
-            phone: get("phone"),
-            job_title:
-              get("job_title") ||
-              (names.length === 1 ? title(get("first_name")) : ""),
+            phone: fromEmail ? "" : get("phone"),
+            job_title: fromEmail
+              ? ""
+              : get("job_title") ||
+                (names.length === 1 ? title(get("first_name")) : ""),
             location: get("location"),
             source: source || sheet,
             events: ambiguous ? "" : events.join("; "),
@@ -382,8 +406,12 @@ export function analyzeBook(book, file) {
                 ? "Confirm shared surname and email"
                 : "",
               shifted ? "Check changed columns" : "",
-              email && !direct.includes(email) ? "Check email in notes" : "",
-              emails.length > 1 && names.length === 1
+              !expanded && email && !direct.includes(email)
+                ? "Check email in notes"
+                : "",
+              !expanded &&
+              emails.length > 1 &&
+              (extras.length || names.length === 1)
                 ? "Check multiple addresses"
                 : "",
               !header && !directory ? "Inferred columns" : "",

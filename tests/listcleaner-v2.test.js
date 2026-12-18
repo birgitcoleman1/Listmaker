@@ -107,6 +107,13 @@ for (const [variable, count] of [
       assert.ok(done.imported > 100);
       assert.ok(plan.every((r) => r.done || r.why || r.type === "Excluded"));
       console.log("Automatic records", done.imported);
+      const coworkers = rows.filter(
+        (r) =>
+          r.sheet === (count === 8 ? "BevNet+25" : "BevNet+") &&
+          r.row === (count === 8 ? 13 : 134),
+      );
+      assert.equal(coworkers.length, 3);
+      assert.ok(coworkers.slice(1).every((r) => r.fromEmail && !r.last_name));
       if (count === 8) {
         assert.deepEqual(
           [
@@ -309,4 +316,64 @@ test("Two distinct personal inboxes qualify a split with a shared family name", 
     "alex@example.org,alex@example.org",
   ])
     assert.ok(!parse(emails)[0].automatic);
+});
+test("Coworkers inherit company context only, with no family name, phone or title", () => {
+  const parse = (emails) =>
+    analyzeBook(
+      [
+        {
+          name: "BevNet+25",
+          matrix: [
+            [
+              "Company",
+              "First Name",
+              "Last Name",
+              "Email",
+              "Phone",
+              "Title",
+              "Follow Ups",
+            ],
+            [
+              "Sample",
+              "Alex",
+              "Jones",
+              emails,
+              "12345",
+              "CEO",
+              "Follow UP Needed",
+            ],
+          ],
+        },
+      ],
+      "demo",
+    );
+  const rows = parse("alex@sample.test, matt@sample.test or adam@sample.test");
+  assert.deepEqual(
+    rows.map((r) => [r.first_name, r.last_name, r.phone, r.job_title]),
+    [
+      ["Alex", "Jones", "12345", "CEO"],
+      ["Matt", "", "", ""],
+      ["Adam", "", "", ""],
+    ],
+  );
+  assert.ok(
+    planRun(rows, [], [], "BeyondSpirits").every(
+      (r) =>
+        r.automatic &&
+        r.events === "BevNet 2025" &&
+        r.task === "Follow UP Needed",
+    ),
+  );
+  for (const other of [
+    "sales@sample.test",
+    "info@sample.test",
+    "alex.jones@sample.test",
+    "matt@elsewhere.test",
+    "alex@sample.test",
+    "alex+new@sample.test",
+    "contact@sample.test",
+    "ask bob@sample.test",
+  ])
+    assert.equal(parse("alex@sample.test, " + other).length, 1);
+  assert.equal(parse("alex@gmail.com, matt@gmail.com").length, 1);
 });

@@ -64,3 +64,69 @@ export function selectAddress(names, index, emails, direct) {
 export function nameMatches(name, emails) {
   return emails.some((email) => score(name, email) >= 3);
 }
+
+// Infer coworkers only from an address list anchored by a known person.
+// Never use a role mailbox, a different domain or the named person's aliases.
+const sharedInbox =
+  /^(?:abuse|accounts?|accounting|admin|admissions|advertising|billing|bookings?|business|care|careers?|ceo|cheers|club|compliance|connect|contact|customerservice|customers|customer|delivery|distribution|enquiries|events?|export|finance|founders?|general|hello|help|hospitality|hq|hr|import|info|inquiries|jobs|legal|mail|management|marketing|media|news|newsletter|noreply|office|operations|ops|orders?|partners?|partnerships|people|pr|press|reception|reservations|retail|sales|service|shipping|shop|social|staff|store|support|team|trade|webmaster|wholesale|wine|wines|winery)$/i;
+export function coworkers(values, emails, names, assigned, company) {
+  if (
+    !company ||
+    !names.length ||
+    emails.length <= names.length ||
+    assigned.some((a) => !a)
+  )
+    return [];
+  const anchor = assigned.find(
+    (a, i) => a.split("@")[0] === norm(names[i].split(/\s+/)[0]),
+  );
+  if (!anchor) return [];
+  const domain = anchor.split("@")[1];
+  if (
+    /^(gmail|googlemail|outlook|hotmail|icloud|live|yahoo|aol|me|msn|protonmail|proton|gmx)\./i.test(
+      domain,
+    )
+  )
+    return [];
+  const grouped = new Set();
+  for (const value of values) {
+    const list = addresses(value);
+    if (!list.includes(anchor)) continue;
+    // Only expand contiguous lists. Ignore people mentioned later in prose.
+    const parts = String(value)
+      .toLowerCase()
+      .split(/[,;|&\n]+|\s+(?:and|or|\/)\s+/i)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const at = parts.indexOf(anchor);
+    if (at < 0) continue;
+    for (const dir of [-1, 1]) {
+      for (
+        let j = at + dir;
+        j >= 0 && j < parts.length && list.includes(parts[j]);
+        j += dir
+      )
+        grouped.add(parts[j]);
+    }
+  }
+  return emails.flatMap((email) => {
+    const [local, host] = email.split("@");
+    if (
+      !grouped.has(email) ||
+      assigned.includes(email) ||
+      host !== domain ||
+      sharedInbox.test(local) ||
+      !/^[a-z]{3,16}$/.test(local)
+    )
+      return [];
+    if (
+      norm(company) === local ||
+      norm(domain.split(".")[0]) === local ||
+      names.some(
+        (n) => score(n, email) || n.split(/\s+/).some((p) => norm(p) === local),
+      )
+    )
+      return [];
+    return [{ email, first: local[0].toUpperCase() + local.slice(1) }];
+  });
+}

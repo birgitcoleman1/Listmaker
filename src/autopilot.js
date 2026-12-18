@@ -61,10 +61,15 @@ export function planRun(rows, contacts, companies, workspace) {
       )
         return hold("Check company details");
     } else if (r.type === "Contact") {
+      const personalInbox =
+        r.expanded &&
+        r.fromEmail &&
+        r.company &&
+        r.email &&
+        norm(r.first_name) === norm(r.email).split("@")[0];
       if (
         !r.first_name ||
-        !r.last_name ||
-        !plainName.test(person(r)) ||
+        (!personalInbox && (!r.last_name || !plainName.test(person(r)))) ||
         /\b(?:vc|capital|ventures|partners|foods|brands|beverage|company|consulting|group|team|sales|marketing|admin|contact|unknown|info|support|manager|founder|assistant|llc|inc|follow|check|send|please|reach|outreach|email|tbd)\b/i.test(
           person(r),
         ) ||
@@ -82,7 +87,11 @@ export function planRun(rows, contacts, companies, workspace) {
       if (r.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email))
         return hold("Check email");
       const addresses = r.notes.match(/[\w.%+'-]+@[\w.-]+\.[a-z]{2,}/gi) || [];
-      if (!split && addresses.some((a) => norm(a) !== norm(r.email)))
+      if (
+        !r.expanded &&
+        !split &&
+        addresses.some((a) => norm(a) !== norm(r.email))
+      )
         return hold("Check email ownership");
       if (matches.length) {
         if (

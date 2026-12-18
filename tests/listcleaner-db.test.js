@@ -169,6 +169,40 @@ insert into organizations(id,name) values ('${org}','Test');insert into organiza
   assert.ok(
     result.every((x) => x.email.split("@")[0] === x.first_name.toLowerCase()),
   );
+  if (process.env.LC_SPIRITS) {
+    const group = analyzeBook(book, file).filter(
+      (x) => x.sheet === "BevNet+25" && x.row === 13,
+    );
+    assert.equal(group.length, 3);
+    assert.ok(
+      group.every(
+        (r) => r.task === "Follow UP Needed" && r.events === "BevNet 2025",
+      ),
+    );
+    const runGroup = async () =>
+      executeRun(
+        planRun(
+          group,
+          (await db.query("select * from contacts")).rows,
+          [],
+          "BeyondSpirits",
+        ),
+        write,
+      );
+    assert.deepEqual(await runGroup(), { imported: 3, skipped: 0 });
+    assert.deepEqual(await runGroup(), { imported: 0, skipped: 3 });
+    const saved = (
+      await db.query(
+        "select first_name,last_name,email from contacts join companies on companies.id=contacts.company_id where companies.name=$1",
+        [group[0].company],
+      )
+    ).rows;
+    assert.equal(saved.length, 3);
+    assert.ok(
+      saved.every((r) => r.email.split("@")[0] === r.first_name.toLowerCase()),
+    );
+    assert.equal(saved.filter((r) => r.last_name === "").length, 2);
+  }
   await db.exec(
     "reset role; update organization_members set role='viewer';set role authenticated",
   );
