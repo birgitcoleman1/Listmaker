@@ -43,11 +43,7 @@ function issue(r, workspace) {
       !r.matches.some((m) => linkId(m) === r.link && (m.crm || m.approved))
     )
       return "Approve the original match or select another";
-    if (
-      r.matches.length &&
-      !r.link &&
-      (!r.separate || r.matches.some((m) => r.email && same(m.email, r.email)))
-    )
+    if (r.matches.length && !r.link && !r.separate)
       return "Resolve possible duplicate";
   }
   return "";
@@ -552,6 +548,12 @@ export default function WorkbookReview({
                               link:
                                 e.target.value === "new" ? "" : e.target.value,
                               separate: e.target.value === "new",
+                              approved:
+                                e.target.value === "new" &&
+                                !issue(
+                                  { ...r, link: "", separate: true },
+                                  workspace,
+                                ),
                             })
                           }
                         >
@@ -563,6 +565,13 @@ export default function WorkbookReview({
                           ))}
                           <option value="new">Different person</option>
                         </select>
+                        {r.separate && r.email && (
+                          <small>
+                            If the address is already in use, this lead keeps it
+                            under Additional emails. The original contact stays
+                            unchanged.
+                          </small>
+                        )}
                       </label>
                     )}
                     {r.task && r.type === "Contact" && (

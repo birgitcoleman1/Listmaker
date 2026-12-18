@@ -83,5 +83,28 @@ test("Requires workspace assignment and fresh approval after edits", async () =>
   assert.equal(call.args.p_rows[0].first_name, "Alice");
   assert.equal(screen.queryByText(/Alice Jones/), null);
   assert.equal(screen.getAllByLabelText("Approve record").length, 1);
+  fireEvent.change(screen.getByLabelText("Choose workbook"), {
+    target: {
+      files: [
+        {
+          name: "shared.csv",
+          arrayBuffer: async () =>
+            new TextEncoder().encode(
+              "Company,People,Email\nDemo,Alice Jones,team@example.org\nDemo,Bob Reed,TEAM@example.org",
+            ).buffer,
+        },
+      ],
+    },
+  });
+  fireEvent.click(screen.getByText("Start ListCleaner"));
+  const decision = await screen.findByLabelText(/Match decision/);
+  const boxes = screen.getAllByLabelText("Approve record");
+  assert.ok(boxes[1].disabled);
+  fireEvent.click(boxes[0]);
+  fireEvent.change(decision, { target: { value: "new" } });
+  assert.ok(boxes[1].checked);
+  fireEvent.click(screen.getByText("Import approved (2)"));
+  assert.equal(call.args.p_rows[1].separate, true);
+  assert.equal(call.args.p_rows[1].email, "team@example.org");
   cleanup();
 });

@@ -11,3 +11,5 @@ Imports accept up to 1000 approvals per transaction. A receipt identifies an unc
 Run npm test and npm run build. To include the private workbook checks, set LC_SPIRITS and LC_CLIENTS to the original local workbook paths before running npm test. Keep workbooks out of source control.
 
 Email detection scans the cells of each table segment and Excel mailto links. The review export includes emailCandidates. Use the Email found filter and select an address when ownership is uncertain. For one exact CRM name match with an empty email, Add missing email saves only that field after confirmation. It never overwrites a populated address. The tool does not search external directories or verify delivery.
+
+Apply 202612180002_listcleaner_shared_email.sql after the original ListCleaner migration. Selecting Different person approves an otherwise valid lead. If the email is already used, the new contact stores it under Additional emails and leaves the primary email blank. Existing contacts are unchanged. Autopilot cannot make this decision.
