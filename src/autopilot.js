@@ -32,7 +32,9 @@ export function planRun(rows, contacts, companies, workspace) {
     const hold = (why) => ({ ...r, why });
     if (!workspace || r.workspace !== workspace) return hold("Check workspace");
     if (r.type === "Lost & Found") return hold("Incomplete record");
-    const split = r.warning === "Split names" && r.matchedPersonalEmail;
+    const split =
+      r.warning === "Split names" &&
+      (r.matchedPersonalEmail || r.missingGroupEmail);
     if (!r.header || (r.warning && !split))
       return hold(r.warning || "Check columns");
     if (conflicts.has(r.id)) return hold("Repeated in workbook");

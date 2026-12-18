@@ -48,6 +48,19 @@ function score(name, address) {
   )
     return 3;
   if (first.length >= 3 && local.split(/[._-]/).includes(first)) return 3;
+  // A handle can end in a shortened given name plus the family initial.
+  // Score all people before assigning it, so a tie never selects by position.
+  if (
+    last &&
+    first.length >= 4 &&
+    !sharedInbox.test(local) &&
+    /^[a-z]+$/.test(local)
+  ) {
+    for (let size = first.length; size >= 4; size--) {
+      const suffix = first.slice(0, size) + last[0];
+      if (local.endsWith(suffix) && local.length - suffix.length <= 4) return 3;
+    }
+  }
   if (last.length >= 4 && stem === last) return 2;
   return 0;
 }

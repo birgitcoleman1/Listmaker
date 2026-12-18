@@ -112,6 +112,17 @@ for (const [variable, count] of [
       assert.ok(done.imported > 100);
       assert.ok(plan.every((r) => r.done || r.why || r.type === "Excluded"));
       console.log("Automatic records", done.imported);
+      const partial = plan.filter(
+        (r) =>
+          r.sheet === (count === 8 ? "BevNet+26" : "BevNet+") &&
+          r.row === (count === 8 ? 9 : 323),
+      );
+      assert.equal(partial.length, 3);
+      assert.ok(partial.every((r) => r.automatic));
+      assert.deepEqual(
+        partial.map((r) => r.email),
+        [partial[0].emailCandidates[0], "", partial[0].emailCandidates[1]],
+      );
       const coworkers = rows.filter(
         (r) =>
           r.sheet === (count === 8 ? "BevNet+25" : "BevNet+") &&
@@ -453,7 +464,7 @@ test("Inline email labels do not drop a second person or assign their inbox to t
     ],
   );
   const plan = planRun(rows, [], [], "BeyondBrands");
-  assert.ok(plan[0].why && plan[1].automatic);
+  assert.ok(plan[0].automatic && !plan[0].email && plan[1].automatic);
 });
 test("Shortened first names match uniquely regardless of order and ties stay unresolved", () => {
   const plan = (people) =>
@@ -510,4 +521,40 @@ test("One clean export row per processed lead even with a shared inbox", async (
       ["Ben", "team@sample.org"],
     ],
   );
+});
+test("Sparse address lists use unique suffixes and leave gaps in any position", () => {
+  const parse = (people) =>
+    planRun(
+      analyzeBook(
+        [
+          {
+            name: "Leads",
+            matrix: [
+              ["Company", "People", "Email"],
+              ["Sample", people, "lily@example.org, djmatts@example.org"],
+            ],
+          },
+        ],
+        "demo",
+      ),
+      [],
+      [],
+      "BeyondBrands",
+    );
+  for (const people of [
+    "Sage Hall, Matthew Stone, Lily Bell",
+    "Lily Bell + Sage Hall + Matthew Stone",
+    "Matthew Stone & Lily Bell & Sage Hall",
+  ]) {
+    const group = parse(people);
+    assert.equal(group.length, 3);
+    assert.ok(group.every((r) => r.automatic));
+    assert.deepEqual(
+      Object.fromEntries(group.map((r) => [r.first_name, r.email])),
+      { Sage: "", Matthew: "djmatts@example.org", Lily: "lily@example.org" },
+    );
+  }
+  const ambiguous = parse("Matthew Stone, Matt Smith, Lily Bell");
+  assert.ok(ambiguous.slice(0, 2).every((r) => !r.email && !r.automatic));
+  assert.ok(ambiguous[2].automatic);
 });

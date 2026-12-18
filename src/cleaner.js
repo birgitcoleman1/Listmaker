@@ -251,12 +251,16 @@ export function analyzeBook(book, file) {
           }
         }
         const names = kind === "Excluded" ? [] : people(rawPerson);
+        // A column containing only a list of addresses can lack a heading.
+        const addressList = (v) =>
+          addresses(v).length > 0 &&
+          !v.replace(mail, "").replace(/\b(?:and|or)\b|[\s,;|&<>/]+/gi, "");
         const direct = addresses(
           ...values.filter(
             (v, j) =>
               fields[j] === "email" ||
               v === rawPerson ||
-              (!fields[j] && /^\s*[^\s@]+@[^\s@]+\s*$/.test(v)),
+              (!fields[j] && addressList(v)),
           ),
           ...targets,
         );
@@ -335,6 +339,19 @@ export function analyzeBook(book, file) {
                 address && first.length >= 3 && address.split("@")[0] === first
               );
             }));
+        // A missing address is not ambiguous when all available addresses
+        // have unique owners and the remaining people have explicit full names.
+        const partialGroup =
+          names.length > 1 &&
+          emails.length < names.length &&
+          !commonInbox &&
+          names.every((name) => /\s/.test(name)) &&
+          emails.every(
+            (a) =>
+              direct.includes(a) &&
+              assigned.filter((x) => x === a).length === 1 &&
+              nameMatches(names[assigned.indexOf(a)], [a]),
+          );
         const extras =
           excluded || directory
             ? []
@@ -383,6 +400,7 @@ export function analyzeBook(book, file) {
             fromEmail,
             expanded,
             inferredSurname,
+            missingGroupEmail: partialGroup && !email,
             matchedPersonalEmail:
               names.length > 1 &&
               !!email &&
@@ -430,7 +448,9 @@ export function analyzeBook(book, file) {
                 : "",
               !header && !directory ? "Inferred columns" : "",
               ambiguous ? "Choose edition · " + events.join(" or ") : "",
-              emails.length && !email ? "Check unassigned email" : "",
+              emails.length && !email && !partialGroup
+                ? "Check unassigned email"
+                : "",
               names.length > 1 ? "Split names" : "",
               !name && get("first_name") ? "Unclear person" : "",
             ]

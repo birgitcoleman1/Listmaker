@@ -174,6 +174,27 @@ insert into organizations(id,name) values ('${org}','Test');insert into organiza
     result.every((x) => x.email.split("@")[0] === x.first_name.toLowerCase()),
   );
   if (process.env.LC_SPIRITS) {
+    const partial = analyzeBook(book, file).filter(
+      (r) => r.sheet === "BevNet+26" && r.row === 9,
+    );
+    assert.equal(partial.length, 3);
+    const runPartial = () =>
+      executeRun(planRun(partial, [], [], "BeyondSpirits"), write);
+    assert.deepEqual(await runPartial(), { imported: 3, skipped: 0 });
+    assert.deepEqual(await runPartial(), { imported: 0, skipped: 3 });
+    const people = (
+      await db.query(
+        "select c.first_name,c.email from contacts c join companies f on f.id=c.company_id join contact_events ce on ce.contact_id=c.id join events e on e.id=ce.event_id where f.name=$1 and e.name='BevNet 2026'",
+        [partial[0].company],
+      )
+    ).rows;
+    assert.equal(people.length, 3);
+    assert.deepEqual(
+      partial.map(
+        (p) => people.find((x) => x.first_name === p.first_name)?.email,
+      ),
+      [partial[0].emailCandidates[0], null, partial[0].emailCandidates[1]],
+    );
     const shortened = analyzeBook(book, file).filter(
       (r) => r.sheet === "BevNet+26" && r.row === 3,
     );
