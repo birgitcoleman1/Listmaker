@@ -73,7 +73,9 @@ for (const [variable, count] of [
     async () => {
       const path = process.env[variable],
         file = path.split("/").pop();
-      const book = await readSpreadsheet(readFileSync(path), file);
+      const book = await readSpreadsheet(readFileSync(path), file, {
+        emailLinks: true,
+      });
       assert.equal(book.length, count);
       const rows = matchRows(analyzeBook(book, file), []);
       assert.equal(new Set(rows.map((r) => r.id)).size, rows.length);
@@ -86,6 +88,10 @@ for (const [variable, count] of [
       );
       const workspace = count === 8 ? "BeyondSpirits" : "BeyondBrands";
       const plan = planRun(rows, [], [], workspace);
+      assert.ok(
+        new Set(rows.flatMap((r) => r.emailCandidates)).size >=
+          (count === 8 ? 452 : 2277),
+      );
       const done = await executeRun(plan, async (batch) => {
         assert.ok(
           batch.every(
@@ -210,5 +216,62 @@ test("Batches continue past a row conflict and stop on a permission error", asyn
       error: { code: "42501" },
     })),
     { code: "42501" },
+  );
+});
+test("Extract email in notes, preserve indirect addresses and reject malformed domains", () => {
+  const rows = analyzeBook(
+    [
+      {
+        name: "Leads",
+        matrix: [
+          ["Company", "People", "Notes"],
+          [
+            "Example",
+            "Mary Smith",
+            "Met mary.smith@example.co.nz @Denver based",
+          ],
+          ["Demo", "John Jones", "via Alice <alice@example.org>"],
+          ["Sample", "Jan Lee", "jan@lee@example.org"],
+          [
+            "Demo",
+            "Jane Smith + Bob Jones",
+            "b.jones@example.org; jsmith@example.org",
+          ],
+        ],
+      },
+    ],
+    "demo",
+  );
+  assert.equal(rows[0].email, "mary.smith@example.co.nz");
+  assert.deepEqual(rows[1].emailCandidates, ["alice@example.org"]);
+  assert.equal(rows[1].email, "");
+  assert.deepEqual(rows[2].emailCandidates, []);
+  assert.equal(rows[3].email, "jsmith@example.org");
+  assert.equal(rows[4].email, "b.jones@example.org");
+});
+test("Keep mailto recipients inside the right table and ignore link subject", async () => {
+  const X = await import("xlsx");
+  const book = X.utils.book_new(),
+    sheet = X.utils.aoa_to_sheet([
+      ["Company", "People", "Email", "Company", "People", "Email"],
+      ["A", "Alice Smyth", "Write", "B", "Bob Jones", "bob@example.org"],
+    ]);
+  sheet.C2.l = {
+    Target: "mailto:alice%2Bsales@example.net?subject=ask%20other@example.net",
+  };
+  X.utils.book_append_sheet(book, sheet, "Leads");
+  const file = X.write(book, { type: "buffer", bookType: "xlsx" });
+  const rows = analyzeBook(
+    await readSpreadsheet(file, "demo.xlsx", { emailLinks: true }),
+    "demo.xlsx",
+  );
+  assert.deepEqual(
+    rows.map((r) => r.emailCandidates),
+    [["alice+sales@example.net"], ["bob@example.org"]],
+  );
+  assert.equal(rows[0].email, "alice+sales@example.net");
+  assert.equal(
+    (await readSpreadsheet(file, "demo.xlsx"))[0].matrix[1][2],
+    "Write",
   );
 });

@@ -1,3 +1,4 @@
+import { addresses, selectAddress, nameMatches } from "./lead-email.js";
 import { normalizeHeader } from "./import-model.js";
 const clean = (x) => String(x ?? "").trim();
 const key = (x) => clean(x).toLowerCase().replace(/\s+/g, " ");
@@ -23,6 +24,10 @@ const labels = {
   email: "email",
   emailaddress: "email",
   workemail: "email",
+  emails: "email",
+  emailaddresses: "email",
+  businessmail: "email",
+  contactemail: "email",
   phone: "phone",
   mobile: "phone",
   telephone: "phone",
@@ -127,7 +132,7 @@ function ranges(cells, map) {
   const starts = [0],
     seen = new Set();
   map.forEach((field, i) => {
-    if (!["company", "first_name", "email"].includes(field)) return;
+    if (!["company", "first_name"].includes(field)) return;
     if (seen.has(field)) {
       starts.push(i);
       seen.clear();
@@ -160,13 +165,13 @@ function layout(sheet, kind) {
 }
 export function analyzeBook(book, file) {
   const out = [];
-  for (const { name: sheet, matrix } of book) {
+  for (const { name: sheet, matrix, links = {} } of book) {
     const kind = classify(sheet);
     let blocks = layout(sheet, kind),
       header = 0;
     matrix.forEach((raw, i) => {
       const cells = raw.map(clean);
-      if (!cells.some(Boolean)) return;
+      if (!cells.some(Boolean) && !links[i]) return;
       const map = cells.map((v) =>
         Object.hasOwn(labels, normalizeHeader(v))
           ? labels[normalizeHeader(v)]
@@ -179,6 +184,8 @@ export function analyzeBook(book, file) {
       )
         return;
       if (
+        !cells.some((v) => v.includes("@")) &&
+        !links[i] &&
         kind !== "Excluded" &&
         kind !== "Event directory" &&
         map.some((f) => ["first_name", "company", "email"].includes(f)) &&
@@ -191,22 +198,61 @@ export function analyzeBook(book, file) {
       }
       for (const [start, end, fields] of blocks) {
         const values = cells.slice(start, end);
-        if (!values.some(Boolean)) continue;
+        const targets = Object.entries(links[i] || {})
+          .filter(([col]) => +col >= start && +col < end)
+          .map(([, link]) => link);
+        if (!values.some(Boolean) && !targets.length) continue;
         const get = (f) => values[fields.indexOf(f)] || "";
         const text = values.filter(Boolean).join(" · ");
-        const company = get("company"),
-          source = get("source");
-        const directory = kind === "Event directory";
-        const names = kind === "Excluded" ? [] : people(get("first_name"));
-        const emails = distinct(
-          (
-            get("email") +
-            " " +
-            get("first_name") +
-            " " +
-            values.filter((v, j) => !fields[j] && /^\S+@\S+$/.test(v)).join(" ")
-          ).match(mail) || [],
-        ).map(key);
+        const emails = addresses(...values, ...targets);
+        let company = get("company"),
+          rawPerson = get("first_name"),
+          shifted = false;
+        const source = get("source"),
+          directory = kind === "Event directory";
+        // Some lists change column order without a new header.
+        if (emails.length && !directory && kind !== "Excluded") {
+          const emailIndex = values.findIndex((v) => addresses(v).length);
+          const before = values
+            .slice(0, emailIndex)
+            .map((v, j) => ({ v, j }))
+            .filter(({ v }) => v);
+          const paired = before.slice(-2);
+          const named = paired.filter(
+            ({ v }) => nameMatches(v, emails) && people(v).length === 1,
+          );
+          if (
+            named.length === 1 &&
+            paired.length === 2 &&
+            named[0].v !== rawPerson &&
+            (!header || named[0].v === company) &&
+            !nameMatches(rawPerson, emails)
+          ) {
+            rawPerson = named[0].v;
+            company = paired.find((x) => x !== named[0]).v;
+            shifted = true;
+          }
+          const embedded = values.find((v) => /^[^@<>]+<[^>]+@[^>]+>/.test(v));
+          if (
+            embedded &&
+            (!header || !rawPerson) &&
+            people(embedded).length === 1
+          ) {
+            rawPerson = embedded;
+            if (company === embedded) company = "";
+            shifted = true;
+          }
+        }
+        const names = kind === "Excluded" ? [] : people(rawPerson);
+        const direct = addresses(
+          ...values.filter(
+            (v, j) =>
+              fields[j] === "email" ||
+              v === rawPerson ||
+              (!fields[j] && /^\s*[^\s@]+@[^\s@]+\s*$/.test(v)),
+          ),
+          ...targets,
+        );
         const history = values
           .filter((v) =>
             /\b(sent|emailed|met|called|replied|connected|messaged|spoke|meeting|outreach)\b/i.test(
@@ -250,22 +296,14 @@ export function analyzeBook(book, file) {
         const choices = names.length ? names : [""];
         choices.forEach((name, n) => {
           const [first_name, ...rest] = name.split(/\s+/);
-          const hit = emails.filter(
-            (e) =>
-              first_name.length > 2 &&
-              e.split("@")[0].includes(key(first_name)),
+          const email = selectAddress(
+            names,
+            n,
+            emails,
+            /[+&;]|\band\b/i.test(rawPerson.replace(/\([^)]*\)/g, ""))
+              ? []
+              : direct,
           );
-          const email =
-            emails.length === 1 &&
-            names.length === 1 &&
-            !/[+&;]|\band\b/i.test(get("first_name").replace(/\([^)]*\)/g, ""))
-              ? emails[0]
-              : hit.length === 1 &&
-                  names.filter((x) =>
-                    hit[0].split("@")[0].includes(key(x.split(" ")[0])),
-                  ).length === 1
-                ? hit[0]
-                : "";
           const type = excluded
             ? "Excluded"
             : directory && get("event")
@@ -293,6 +331,7 @@ export function analyzeBook(book, file) {
             last_name: get("last_name") || rest.join(" "),
             company,
             email,
+            emailCandidates: emails,
             phone: get("phone"),
             job_title:
               get("job_title") ||
@@ -313,6 +352,14 @@ export function analyzeBook(book, file) {
             status: get("outreach_status"),
             approved: false,
             warning: [
+              values.some((v) => /[^\s@]+@[^\s@]+@[^\s@]+/.test(v))
+                ? "Malformed email"
+                : "",
+              shifted ? "Check changed columns" : "",
+              email && !direct.includes(email) ? "Check email in notes" : "",
+              emails.length > 1 && names.length === 1
+                ? "Check multiple addresses"
+                : "",
               !header && !directory ? "Inferred columns" : "",
               ambiguous ? "Choose edition · " + events.join(" or ") : "",
               emails.length && !email ? "Check unassigned email" : "",

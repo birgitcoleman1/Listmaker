@@ -9,3 +9,5 @@ The two known source formats suggest BeyondBrands or BeyondSpirits. Other files 
 Imports accept up to 1000 approvals per transaction. A receipt identifies an unchanged file name, source position, candidate index and original cells. A repeat skips that source even after review edits. Use CRM editing for later corrections. Changes in file name, order or source data can result in new receipts. Empty sheets produce no candidates. Uploads use the existing 10 MB limit and require fewer than 5021 rows per sheet.
 
 Run npm test and npm run build. To include the private workbook checks, set LC_SPIRITS and LC_CLIENTS to the original local workbook paths before running npm test. Keep workbooks out of source control.
+
+Email detection scans the cells of each table segment and Excel mailto links. The review export includes emailCandidates. Use the Email found filter and select an address when ownership is uncertain. For one exact CRM name match with an empty email, Add missing email saves only that field after confirmation. It never overwrites a populated address. The tool does not search external directories or verify delivery.

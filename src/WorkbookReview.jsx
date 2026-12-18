@@ -87,6 +87,7 @@ export default function WorkbookReview({
   const filters = {
     All: () => true,
     Approved: (r) => r.approved,
+    "Email found": (r) => r.emailCandidates?.length > 0,
     Matches: (r) => r.matches.length > 0,
     Warnings: (r) => !!r.warning,
     Tasks: (r) => !!r.task,
@@ -103,7 +104,15 @@ export default function WorkbookReview({
       (!sheet || sheet === r.sheet) &&
       filters[filter](r) &&
       (!query ||
-        [r.sheet, r.company, name(r), r.notes, r.events, r.relationship]
+        [
+          r.sheet,
+          r.company,
+          name(r),
+          r.notes,
+          r.events,
+          r.relationship,
+          ...(r.emailCandidates || []),
+        ]
           .join(" ")
           .toLowerCase()
           .includes(query.toLowerCase())),
@@ -140,7 +149,9 @@ export default function WorkbookReview({
     )
       return;
     tell("Reading every sheet…");
-    const book = await readSpreadsheet(await file.arrayBuffer(), file.name);
+    const book = await readSpreadsheet(await file.arrayBuffer(), file.name, {
+      emailLinks: true,
+    });
     if (book.some((s) => s.matrix.length >= 5021))
       throw Error("Split sheets with 5,021 or more rows before reviewing.");
     const result = analyzeBook(book, file.name);
@@ -184,6 +195,7 @@ export default function WorkbookReview({
         X.utils.json_to_sheet(
           records.map(({ matches, original, ...r }) => ({
             ...r,
+            emailCandidates: r.emailCandidates?.join("; "),
             matches: (matches || []).map(linkId).join("; "),
             original: JSON.stringify(original),
           })),
@@ -199,6 +211,36 @@ export default function WorkbookReview({
     add("Lost and Found", rows.filter(filters["Lost & Found"]));
     add("Excluded", items.filter(filters.Excluded));
     X.writeFile(book, "ListCleaner-Review.xlsx");
+  }
+  async function fillEmail(r, m) {
+    if (
+      !confirm(
+        "Add " +
+          r.email +
+          " to " +
+          name(m) +
+          " in " +
+          workspace +
+          "? This saves only the missing email and returns the contact to lead review.",
+      )
+    )
+      return;
+    const { data, error } = await db
+      .from("contacts")
+      .update({ email: r.email })
+      .eq("organization_id", org)
+      .eq("id", m.id)
+      .eq("first_name", m.first_name)
+      .eq("last_name", m.last_name)
+      .is("quarantined_at", null)
+      .or('email.is.null,email.eq.""')
+      .select("id");
+    if (error) throw error;
+    if (!data?.length)
+      throw Error("This contact changed. Refresh before trying again.");
+    change(r, { done: "Processed" });
+    tell("Email saved for " + name(m));
+    await onImported?.();
   }
   async function commit() {
     const blocked = approved.find((r) => issue(r, workspace));
@@ -399,6 +441,45 @@ export default function WorkbookReview({
                   {r.why || r.warning} · {r.type} · {r.workspace} {r.events}{" "}
                   {r.matches.length ? " · Possible duplicate" : ""}
                 </p>
+                {r.emailCandidates?.some((a) => a !== r.email) && (
+                  <div className="contact-controls">
+                    <span>Found in this row</span>
+                    {r.emailCandidates.map((a) => (
+                      <button
+                        key={a}
+                        disabled={busy || a === r.email}
+                        className="secondary"
+                        onClick={() =>
+                          change(r, { email: a, link: "", separate: false })
+                        }
+                      >
+                        {a}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {r.type === "Contact" &&
+                  workspace === r.workspace &&
+                  r.last_name &&
+                  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email) &&
+                  r.matches.filter((m) => m.crm).length === 1 &&
+                  r.matches
+                    .filter(
+                      (m) =>
+                        m.crm &&
+                        !m.email &&
+                        same(r.first_name, m.first_name) &&
+                        same(r.last_name, m.last_name),
+                    )
+                    .map((m) => (
+                      <button
+                        disabled={busy}
+                        key={m.id}
+                        onClick={() => run(() => fillEmail(r, m))}
+                      >
+                        Add missing email to {name(m)}
+                      </button>
+                    ))}
                 <details>
                   <summary>Review and edit</summary>
                   <p>{r.original.join(" | ")}</p>

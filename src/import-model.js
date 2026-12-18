@@ -59,10 +59,24 @@ export function mapImportRows(sheet,mapping){return sheet.rows.map(({cells,rowNu
    data.first_name=words.join(' ');
   }
  }}}return {rowNumber,data:normalizeContact(data),errors:validateImportRow(data)}})}
-export async function readSpreadsheet(buffer,filename){if(!/\.(xlsx?|csv)$/i.test(filename))throw Error('Choose an .xls, .xlsx or .csv file');if(buffer.byteLength>10*1024*1024)throw Error('File must be under 10 MB');const XLSX=await import('xlsx');const workbook=XLSX.read(buffer,{type:'array',cellDates:false,sheetRows:5021});return workbook.SheetNames.map(name=>{const matrix=XLSX.utils.sheet_to_json(workbook.Sheets[name],{header:1,defval:'',raw:false,blankrows:true});let best=0,score=0;
+export async function readSpreadsheet(buffer,filename,{emailLinks=false}={}){if(!/\.(xlsx?|csv)$/i.test(filename))throw Error('Choose an .xls, .xlsx or .csv file');if(buffer.byteLength>10*1024*1024)throw Error('File must be under 10 MB');const XLSX=await import('xlsx');const workbook=XLSX.read(buffer,{type:'array',cellDates:false,sheetRows:5021});return workbook.SheetNames.map(name=>{const matrix=XLSX.utils.sheet_to_json(workbook.Sheets[name],{header:1,defval:'',raw:false,blankrows:true});let best=0,score=0;
  matrix.slice(0,20).forEach((cells,i)=>{
   const count=suggestMapping(cells).filter(Boolean).length;
   if(count>score&&(count>=2||!matrix[best]?.some(v=>String(v).trim()))){score=count;best=i}
  });
- return withHeader({name,matrix},best);
+ const links={}
+ if(emailLinks){
+  const sheet=workbook.Sheets[name]
+  const origin=XLSX.utils.decode_range(sheet['!ref']||'A1').s
+  for(const [address,cell] of Object.entries(sheet)){
+   if(address.startsWith('!'))continue
+   const target=cell?.l?.Target||cell?.f?.match(/^HYPERLINK\("([^"]+)"/i)?.[1]
+   if(!/^mailto:/i.test(target))continue
+   const {r,c}=XLSX.utils.decode_cell(address)
+   let to=target.slice(7).split('?')[0]
+   try{to=decodeURIComponent(to)}catch{}
+   ;(links[r-origin.r]??={})[c-origin.c]=to
+  }
+ }
+ return withHeader({name,matrix,...(emailLinks?{links}:{})},best);
  }).filter(s=>s.headers.length)}
