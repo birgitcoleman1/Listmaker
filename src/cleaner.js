@@ -108,6 +108,7 @@ function title(value) {
 function people(value) {
   const name = value
     .replace(mail, "")
+    .replace(/:\s*(?=$|[+&,;])/g, "")
     .replace(/\([^)]*\)/g, "")
     .replace(/\s+[-–]\s+[^,]+/g, "")
     .replace(/[<>]/g, "")
@@ -374,6 +375,11 @@ export function analyzeBook(book, file) {
             fromEmail,
             expanded,
             inferredSurname,
+            matchedPersonalEmail:
+              names.length > 1 &&
+              !!email &&
+              direct.includes(email) &&
+              nameMatches(name, [email]),
             company,
             email,
             emailCandidates: emails,

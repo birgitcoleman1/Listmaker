@@ -377,3 +377,66 @@ test("Coworkers inherit company context only, with no family name, phone or titl
     assert.equal(parse("alex@sample.test, " + other).length, 1);
   assert.equal(parse("alex@gmail.com, matt@gmail.com").length, 1);
 });
+test("Punctuated brands and shuffled personal addresses preserve each identity", () => {
+  const names = ["Anna West", "Ben Bell", "Casey Fox"];
+  const emails = ["anna@demo.test", "bbell@demo.test", "casey.fox@demo.test"];
+  for (const company of ["Up!", "A&B!", "One + Two", "Wow! Foods"]) {
+    for (const order of [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ]) {
+      const rows = analyzeBook(
+        [
+          {
+            name: "BevNet+25",
+            matrix: [
+              ["Company", "People", "Email"],
+              [
+                company,
+                names.join(" + "),
+                order.map((i) => emails[i]).join(", "),
+              ],
+            ],
+          },
+        ],
+        "demo",
+      );
+      assert.deepEqual(
+        rows.map((r) => r.email),
+        emails,
+      );
+      assert.ok(
+        planRun(rows, [], [], "BeyondSpirits").every(
+          (r) => r.automatic && r.company === company,
+        ),
+      );
+    }
+  }
+});
+test("Inline email labels do not drop a second person or assign their inbox to the first", () => {
+  const rows = analyzeBook(
+    [
+      {
+        name: "Partners",
+        matrix: [
+          ["Company", "People"],
+          ["Demo!", "Anna West + Ben Bell: ben@demo.test"],
+        ],
+      },
+    ],
+    "demo",
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.first_name, r.last_name, r.email]),
+    [
+      ["Anna", "West", ""],
+      ["Ben", "Bell", "ben@demo.test"],
+    ],
+  );
+  const plan = planRun(rows, [], [], "BeyondBrands");
+  assert.ok(plan[0].why && plan[1].automatic);
+});

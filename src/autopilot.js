@@ -34,11 +34,7 @@ export function planRun(rows, contacts, companies, workspace) {
     const hold = (why) => ({ ...r, why });
     if (!workspace || r.workspace !== workspace) return hold("Check workspace");
     if (r.type === "Lost & Found") return hold("Incomplete record");
-    const split =
-      r.warning === "Split names" &&
-      r.email &&
-      norm(r.email).split("@")[0].includes(norm(r.first_name)) &&
-      r.first_name.length >= 3;
+    const split = r.warning === "Split names" && r.matchedPersonalEmail;
     if (!r.header || (r.warning && !split))
       return hold(r.warning || "Check columns");
     if (conflicts.has(r.id)) return hold("Repeated in workbook");
@@ -48,7 +44,10 @@ export function planRun(rows, contacts, companies, workspace) {
         r.company,
       ) ||
         r.company.length > 75 ||
-        /[!]|^na company$|^n\/a$/i.test(r.company) ||
+        !/\p{L}|\p{N}/u.test(r.company) ||
+        /^(?:na company|n\/a)$|\s!{2,}|\b(?:urgent|remind me|call back|do not contact)\b/i.test(
+          r.company,
+        ) ||
         firms.get(norm(r.company)) > 1)
     )
       return hold("Check company");

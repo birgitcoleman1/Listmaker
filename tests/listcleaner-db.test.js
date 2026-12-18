@@ -170,6 +170,41 @@ insert into organizations(id,name) values ('${org}','Test');insert into organiza
     result.every((x) => x.email.split("@")[0] === x.first_name.toLowerCase()),
   );
   if (process.env.LC_SPIRITS) {
+    const reversed = analyzeBook(book, file).filter(
+      (x) => x.sheet === "BevNet+25" && x.row === 14,
+    );
+    assert.equal(reversed.length, 2);
+    assert.ok(
+      reversed.every(
+        (r) => r.task === "6Mo Follow UP" && r.company.endsWith("!"),
+      ),
+    );
+    const runReversed = async () =>
+      executeRun(
+        planRun(
+          reversed,
+          (await db.query("select * from contacts")).rows,
+          [],
+          "BeyondSpirits",
+        ),
+        write,
+      );
+    assert.deepEqual(await runReversed(), { imported: 2, skipped: 0 });
+    assert.deepEqual(await runReversed(), { imported: 0, skipped: 2 });
+    const linked = (
+      await db.query(
+        "select c.first_name,c.last_name,c.email,c.company_id from contacts c join companies f on f.id=c.company_id join contact_events ce on ce.contact_id=c.id join events e on ce.event_id=e.id where f.name=$1 and e.name='BevNet 2025'",
+        [reversed[0].company],
+      )
+    ).rows;
+    assert.equal(linked.length, 2);
+    assert.equal(linked[0].company_id, linked[1].company_id);
+    assert.ok(
+      linked.every(
+        (r) =>
+          r.last_name && r.email.split("@")[0] === r.first_name.toLowerCase(),
+      ),
+    );
     const group = analyzeBook(book, file).filter(
       (x) => x.sheet === "BevNet+25" && x.row === 13,
     );
