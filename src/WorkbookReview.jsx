@@ -1,0 +1,497 @@
+import React, { useMemo, useState } from "react";
+import { readSpreadsheet } from "./import-model.js";
+import { analyzeBook, matchRows, classify } from "./cleaner.js";
+const types = ["Contact", "Company", "Event", "Lost & Found", "Excluded"];
+const fields = [
+  "first_name",
+  "last_name",
+  "email",
+  "company",
+  "phone",
+  "job_title",
+  "location",
+  "source",
+  "events",
+  "relationship",
+  "history",
+  "status",
+  "task",
+  "deal",
+  "notes",
+];
+const name = (x) =>
+  [x.first_name, x.last_name, x.email].filter(Boolean).join(" ");
+const linkId = (x) => (x.crm ? "crm:" + x.id : x.id);
+const same = (a, b) => a?.trim().toLowerCase() === b?.trim().toLowerCase();
+function issue(r, workspace) {
+  if (r.done) return r.done;
+  if (!types.slice(0, 3).includes(r.type)) return "Outside import";
+  if (!workspace || workspace !== r.workspace) return "Confirm workspace";
+  if (r.type === "Event" && !r.events.trim()) return "Enter an event";
+  if (r.type === "Company" && !r.company.trim()) return "Enter a company";
+  if (r.type === "Contact") {
+    if (
+      !r.first_name.trim() ||
+      /[+;&@,]|\band\b/i.test(r.first_name + " " + r.last_name)
+    )
+      return "Check individual name";
+    if (r.email && !/^\S+@[^@\s]+\.[^@\s]+$/.test(r.email))
+      return "Check email";
+    if (
+      r.link &&
+      !r.matches.some((m) => linkId(m) === r.link && (m.crm || m.approved))
+    )
+      return "Approve the original match or select another";
+    if (
+      r.matches.length &&
+      !r.link &&
+      (!r.separate || r.matches.some((m) => r.email && same(m.email, r.email)))
+    )
+      return "Resolve possible duplicate";
+  }
+  return "";
+}
+export default function WorkbookReview({
+  db,
+  org,
+  workspace,
+  companies = [],
+  events = [],
+  contacts = [],
+  api,
+  onImported,
+}) {
+  const [items, set] = useState([]),
+    [sheets, inventory] = useState([]),
+    [sheet, select] = useState(""),
+    [filter, show] = useState("All"),
+    [query, search] = useState(""),
+    [page, go] = useState(0),
+    [busy, lock] = useState(false),
+    [message, tell] = useState("");
+  const rows = useMemo(() => matchRows(items, contacts), [items, contacts]);
+  const approved = rows.filter((r) => r.approved);
+  const filters = {
+    All: () => true,
+    Approved: (r) => r.approved,
+    Matches: (r) => r.matches.length > 0,
+    Warnings: (r) => !!r.warning,
+    Tasks: (r) => !!r.task,
+    Deals: (r) => !!r.deal,
+    "Other workspace": (r) => workspace !== r.workspace,
+    ...Object.fromEntries(types.map((t) => [t, (r) => r.type === t])),
+  };
+  const list = rows.filter(
+    (r) =>
+      (!sheet || sheet === r.sheet) &&
+      filters[filter](r) &&
+      (!query ||
+        [r.sheet, r.company, name(r), r.notes, r.events, r.relationship]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.toLowerCase())),
+  );
+  const offset = Math.min(page, Math.max(0, Math.ceil(list.length / 15) - 1));
+  const visible = list.slice(offset * 15, offset * 15 + 15);
+  function change(row, patch) {
+    set((old) =>
+      old.map((x) =>
+        x.id === row.id
+          ? { ...x, approved: false, ...patch }
+          : x.link === row.id && !patch.approved
+            ? { ...x, approved: false }
+            : x,
+      ),
+    );
+  }
+  async function run(fn) {
+    lock(true);
+    tell("");
+    try {
+      await fn();
+    } catch (e) {
+      tell(e.message);
+    } finally {
+      lock(false);
+    }
+  }
+  async function upload(file) {
+    if (
+      !file ||
+      (items.length &&
+        !confirm("Replace the current review? Export first to keep a copy."))
+    )
+      return;
+    const book = await readSpreadsheet(await file.arrayBuffer(), file.name);
+    if (book.some((s) => s.matrix.length >= 5021))
+      throw Error("Split sheets with 5,021 or more rows before reviewing.");
+    const result = analyzeBook(book, file.name);
+    if (!result.length) throw Error("No records detected");
+    inventory(book.map((s) => s.name));
+    set(result);
+    go(0);
+    select("");
+    show("All");
+    search("");
+  }
+  async function save() {
+    const X = await import("xlsx"),
+      book = X.utils.book_new();
+    function add(title, records) {
+      X.utils.book_append_sheet(
+        book,
+        X.utils.json_to_sheet(
+          records.map(({ matches, original, ...r }) => ({
+            ...r,
+            matches: matches.map(linkId).join("; "),
+            original: JSON.stringify(original),
+          })),
+        ),
+        title,
+      );
+    }
+    add("Approved", approved);
+    add("All review", rows);
+    add("Lost and Found", rows.filter(filters["Lost & Found"]));
+    add("Excluded", rows.filter(filters.Excluded));
+    X.writeFile(book, "ListCleaner-Review.xlsx");
+  }
+  async function commit() {
+    const blocked = approved.find((r) => issue(r, workspace));
+    if (blocked) throw Error(blocked.id + " · " + issue(blocked, workspace));
+    if (
+      !confirm(
+        "Import " +
+          approved.length +
+          " approved records into " +
+          workspace +
+          " including their listed events, history and selected tasks or deals? Existing contact fields will stay unchanged.",
+      )
+    )
+      return;
+    const { data, error } = await db.rpc("import_listcleaner", {
+      p_org: org,
+      p_rows: approved.map(({ matches, ...r }) => r),
+    });
+    if (error) throw error;
+    set((old) =>
+      old.map((x) =>
+        x.approved ? { ...x, approved: false, done: "Processed" } : x,
+      ),
+    );
+    tell(data.imported + " imported · " + data.skipped + " already processed");
+    await onImported?.();
+  }
+  const eventNames = [
+    ...new Set(
+      rows
+        .filter((r) => r.type !== "Excluded" && r.type !== "Lost & Found")
+        .flatMap((r) =>
+          r.events
+            .split(";")
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ),
+    ),
+  ];
+  return (
+    <section className="panel">
+      <h3>ListCleaner 2.0</h3>
+      <p>
+        Review every sheet in this tab. Export before leaving. Only approved
+        records go to <strong>{workspace}</strong>. New contacts require lead
+        review. No emails or workflows start here.
+      </p>
+      <label>
+        Analyze a workbook
+        <input
+          type="file"
+          disabled={busy}
+          accept=".xlsx,.xls,.csv"
+          onChange={(e) => {
+            const file = e.target.files[0];
+            e.target.value = "";
+            run(() => upload(file));
+          }}
+        />
+      </label>
+      {busy && <p role="status">Working…</p>}
+      {message && <p role="status">{message}</p>}
+      {!!items.length && (
+        <>
+          <h4>
+            {items[0].file} · {sheets.length} sheets · {rows.length} candidates
+          </h4>
+          <details>
+            <summary>
+              {eventNames.length} proposed events across the workbook
+            </summary>
+            {eventNames.map((e) => (
+              <p key={e}>
+                {e} ·{" "}
+                {events.some((x) => same(x.name, e))
+                  ? "Existing"
+                  : "New if approved"}
+              </p>
+            ))}
+          </details>
+          <div className="form-grid">
+            <label>
+              Sheet
+              <select
+                value={sheet}
+                onChange={(e) => {
+                  select(e.target.value);
+                  go(0);
+                }}
+              >
+                <option value="">All sheets</option>
+                {sheets.map((s) => (
+                  <option key={s} value={s}>
+                    {s} · {classify(s)} (
+                    {rows.filter((r) => r.sheet === s).length})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Review queue
+              <select
+                value={filter}
+                onChange={(e) => {
+                  show(e.target.value);
+                  go(0);
+                }}
+              >
+                {Object.entries(filters).map(([t, test]) => (
+                  <option key={t} value={t}>
+                    {t} (
+                    {
+                      rows.filter(
+                        (r) => (!sheet || sheet === r.sheet) && test(r),
+                      ).length
+                    }
+                    )
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Search
+              <input
+                value={query}
+                onChange={(e) => {
+                  search(e.target.value);
+                  go(0);
+                }}
+              />
+            </label>
+          </div>
+          <div className="contact-controls">
+            <button disabled={busy} onClick={() => run(save)}>
+              Export full review
+            </button>
+            <button
+              disabled={busy || !approved.length || approved.length > 1000}
+              onClick={() => run(commit)}
+            >
+              Import approved ({approved.length})
+            </button>
+          </div>
+          <p>
+            Up to 1,000 approvals per import across all sheets. Separate events
+            with a semicolon. Clear an event to omit it.
+          </p>
+          <div className="contact-controls">
+            <button disabled={!offset} onClick={() => go(offset - 1)}>
+              Previous
+            </button>
+            <span>
+              {list.length ? offset * 15 + 1 : 0}–{offset * 15 + visible.length}{" "}
+              of {list.length}
+            </span>
+            <button
+              disabled={(offset + 1) * 15 >= list.length}
+              onClick={() => go(offset + 1)}
+            >
+              Next
+            </button>
+          </div>
+          {visible.map((r) => {
+            const reason = issue(r, workspace);
+            return (
+              <article
+                key={r.id}
+                className="record"
+                style={{ overflowWrap: "anywhere" }}
+              >
+                <strong>
+                  {r.sheet} · row {r.row} · column {r.column} · {r.kind}
+                </strong>
+                <h4>
+                  {name(r)} {r.company}{" "}
+                  {r.company && companies.some((c) => same(c.name, r.company))
+                    ? "· Existing company"
+                    : ""}
+                </h4>
+                <p>
+                  {r.type} · {r.workspace} · {r.events} {r.warning}{" "}
+                  {r.matches.length ? " · Possible duplicate" : ""}
+                </p>
+                <details>
+                  <summary>Review and edit</summary>
+                  <p>{r.original.join(" | ")}</p>
+                  <fieldset disabled={busy || !!r.done}>
+                    <label>
+                      Record type
+                      <select
+                        value={r.type}
+                        onChange={(e) =>
+                          change(r, {
+                            type: e.target.value,
+                            link: "",
+                            separate: false,
+                            createTask: false,
+                            createDeal: false,
+                          })
+                        }
+                      >
+                        {types.map((t) => (
+                          <option key={t}>{t}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {r.workspace !== workspace && (
+                      <button onClick={() => change(r, { workspace })}>
+                        Assign to {workspace}
+                      </button>
+                    )}
+                    <div className="form-grid">
+                      {fields.map((k) => (
+                        <label key={k}>
+                          {k.replace("_", " ")}
+                          {[
+                            "history",
+                            "notes",
+                            "task",
+                            "deal",
+                            "relationship",
+                          ].includes(k) ? (
+                            <textarea
+                              value={r[k]}
+                              onChange={(e) =>
+                                change(r, { [k]: e.target.value })
+                              }
+                            />
+                          ) : (
+                            <input
+                              value={r[k]}
+                              onChange={(e) =>
+                                change(r, {
+                                  [k]: e.target.value,
+                                  link: "",
+                                  separate: false,
+                                })
+                              }
+                            />
+                          )}
+                        </label>
+                      ))}
+                    </div>
+                    {(r.matches.length > 0 || r.link) && (
+                      <label>
+                        Match decision
+                        <select
+                          value={r.link || (r.separate ? "new" : "")}
+                          onChange={(e) =>
+                            change(r, {
+                              link:
+                                e.target.value === "new" ? "" : e.target.value,
+                              separate: e.target.value === "new",
+                            })
+                          }
+                        >
+                          <option value="">Choose match</option>
+                          {r.matches.map((m) => (
+                            <option key={linkId(m)} value={linkId(m)}>
+                              {m.crm ? "CRM" : m.id} · {name(m)} {m.company}
+                            </option>
+                          ))}
+                          <option value="new">Different person</option>
+                        </select>
+                      </label>
+                    )}
+                    {r.task && r.type === "Contact" && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={!!r.createTask}
+                          onChange={(e) =>
+                            change(r, { createTask: e.target.checked })
+                          }
+                        />
+                        Create follow-up task
+                      </label>
+                    )}
+                    {r.deal && ["Contact", "Company"].includes(r.type) && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={!!r.createDeal}
+                          onChange={(e) =>
+                            change(r, { createDeal: e.target.checked })
+                          }
+                        />
+                        Create deal
+                      </label>
+                    )}
+                    {r.type === "Lost & Found" && (
+                      <button
+                        disabled={r.workspace !== workspace}
+                        onClick={() =>
+                          run(async () => {
+                            if (
+                              !confirm(
+                                "Send original to Lost & Found in " +
+                                  workspace +
+                                  "?",
+                              )
+                            )
+                              return;
+                            await api("create", {
+                              original_data: {
+                                sheet: r.sheet,
+                                column: r.column,
+                                cells: r.original,
+                              },
+                              source_file: r.file,
+                              source_row: r.row,
+                              reason: "ListCleaner review",
+                            });
+                            change(r, { done: "Sent to Lost & Found" });
+                          })
+                        }
+                      >
+                        Send to Lost &amp; Found
+                      </button>
+                    )}
+                  </fieldset>
+                </details>
+                {reason && <p>{reason}</p>}
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={busy || (!!reason && !r.approved)}
+                    checked={r.approved}
+                    onChange={(e) => change(r, { approved: e.target.checked })}
+                  />
+                  Approve record
+                </label>
+              </article>
+            );
+          })}
+        </>
+      )}
+    </section>
+  );
+}

@@ -1,10 +1,11 @@
+import WorkbookReview from './WorkbookReview.jsx';
 import React,{useState} from 'react';
 import {readSpreadsheet,withHeader,importFields,validateImportRow} from './import-model.js';
 const fields=Object.keys(importFields);
 const str=x=>typeof x==='string'?x:'';
 const norm=x=>str(x).trim().toLowerCase();
 function candidate(p){return {first_name:str(p.first_name),last_name:str(p.last_name),email:str(p.email),phone:str(p.phone),company:str(p.company),job_title:str(p.role),notes:str(p.notes)}}
-export default function ListCleaner({db,org,contacts=[],onImported}){
+export default function ListCleaner({workspace,companies,events,db,org,contacts=[],onImported}){
  const [book,B]=useState([]),[sheet,S]=useState(0),[file,F]=useState(''),[items,I]=useState([]),[busy,W]=useState(false),[error,E]=useState(''),[notice,N]=useState(''),[paste,P]=useState('');
  const current=book[sheet];
  async function api(action,fields={}){
@@ -25,7 +26,7 @@ export default function ListCleaner({db,org,contacts=[],onImported}){
  async function importApproved(){W(true);E('');try{const rows=approvedRows();if(!rows.length)return;for(const d of rows){const errors=validateImportRow(d);if(errors.length)throw Error(errors.join('; '))}const batch=crypto.randomUUID();const {data,error}=await db.rpc('import_contacts',{p_org:org,p_batch:batch,p_file:file||'ListCleaner',p_sheet:'Clean contacts',p_policy:'skip',p_rows:rows.map((data,i)=>({rowNumber:i+1,data}))});if(error)throw error;N(JSON.stringify(data));I(old=>old.map(r=>({...r,people:r.people.map(p=>({...p,approved:false}))})));await onImported?.()}catch(e){E(e.message)}finally{W(false)}}
  async function lost(r){W(true);E('');try{await api('create',{original_data:{source:r.source,analysis:r.analysis||null},source_file:file,source_row:r.row,reason:'Uncleanable ListCleaner record'});update(r.id,{status:'lost',people:[]})}catch(e){E(e.message)}finally{W(false)}}
  const pending=items.filter(r=>r.status==='pending');
- return <section className="panel"><h3>ListCleaner — clean before importing</h3><p>Upload raw data, analyze complete rows including messy notes, review individual people, and keep uncertain records out of your CRM. Nothing is imported automatically. Review is held in this browser tab; export before leaving.</p>
+ return <><WorkbookReview {...{db,org,workspace,companies,events,contacts,onImported,api}}/><details className="panel"><summary>AI review · single sheet or pasted notes</summary><section><h3>ListCleaner — clean before importing</h3><p>Upload raw data, analyze complete rows including messy notes, review individual people, and keep uncertain records out of your CRM. Nothing is imported automatically. Review is held in this browser tab; export before leaving.</p>
  <button className="secondary" disabled={busy} onClick={async()=>{try{await api('enable_ai');N('AI enabled for this workspace')}catch(e){E(e.message)}}}>Enable AI for this workspace</button>
  <label>Excel or CSV<input type="file" accept=".xls,.xlsx,.csv" disabled={busy} onChange={e=>upload(e.target.files[0])}/></label>
  {current&&<><label>Sheet<select disabled={busy} value={sheet} onChange={e=>{const i=Number(e.target.value);S(i);prepare(book[i])}}>{book.map((s,i)=><option key={i} value={i}>{s.name}</option>)}</select></label><label>Header row<select disabled={busy} value={current.headerIndex} onChange={e=>{const s=withHeader(current,Number(e.target.value));B(old=>old.map((x,i)=>i===sheet?s:x));prepare(s)}}>{current.matrix.slice(0,20).map((r,i)=><option key={i} value={i}>{i+1}: {r.join(' · ').slice(0,100)}</option>)}</select></label></>}
@@ -37,5 +38,5 @@ export default function ListCleaner({db,org,contacts=[],onImported}){
  {r.analysis&&<><p>{r.analysis.summary}</p><p>Recommendation: {r.analysis.recommendation}</p><details><summary>Relationships, uncertainties and follow-ups</summary><pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify(r.analysis,null,2)}</pre></details></>}
  {r.status==='review'&&r.people.map(p=><fieldset key={p.id}><legend>{p.type} — {p.approved?'Approved':'Needs review'}</legend><div className="form-grid">{fields.filter(k=>k in p.data).map(k=><label key={k}>{importFields[k]}{k==='notes'?<textarea disabled={busy} value={p.data[k]} onChange={e=>edit(r,p,k,e.target.value)}/>:<input disabled={busy} value={p.data[k]} onChange={e=>edit(r,p,k,e.target.value)}/>}</label>)}</div>{issues(p).map(x=><p key={x} role="status">{x}</p>)}<label><input type="checkbox" checked={p.approved} disabled={busy||issues(p).length>0} onChange={e=>update(r.id,{people:r.people.map(x=>x.id===p.id?{...x,approved:e.target.checked}:x)})}/>Approve this person</label></fieldset>)}
  {r.status!=='lost'&&<div className="contact-controls"><button disabled={busy} className="secondary" onClick={()=>analyze([r])}>Analyze row</button><button disabled={busy} className="secondary" onClick={()=>{if(window.confirm('Send original row to Lost & Found?'))lost(r)}}>Send to Lost &amp; Found</button></div>}</article>)}
- </section>
+ </section></details></>
 }
