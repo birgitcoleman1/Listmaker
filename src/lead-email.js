@@ -40,6 +40,13 @@ function score(name, address) {
   )
     return 5;
   if (first.length >= 3 && stem === first) return 4;
+  // A prefix competes against every other name. Ties remain unassigned.
+  if (
+    /^[a-z]{4,}$/.test(local) &&
+    !sharedInbox.test(local) &&
+    first.startsWith(local)
+  )
+    return 3;
   if (first.length >= 3 && local.split(/[._-]/).includes(first)) return 3;
   if (last.length >= 4 && stem === last) return 2;
   return 0;
@@ -67,7 +74,7 @@ export function nameMatches(name, emails) {
 
 // Infer coworkers only from an address list anchored by a known person.
 // Never use a role mailbox, a different domain or the named person's aliases.
-const sharedInbox =
+export const sharedInbox =
   /^(?:abuse|accounts?|accounting|admin|admissions|advertising|billing|bookings?|business|care|careers?|ceo|cheers|club|compliance|connect|contact|customerservice|customers|customer|delivery|distribution|enquiries|events?|export|finance|founders?|general|hello|help|hospitality|hq|hr|import|info|inquiries|jobs|legal|mail|management|marketing|media|news|newsletter|noreply|office|operations|ops|orders?|partners?|partnerships|people|pr|press|reception|reservations|retail|sales|service|shipping|shop|social|staff|store|support|team|trade|webmaster|wholesale|wine|wines|winery)$/i;
 export function coworkers(values, emails, names, assigned, company) {
   if (

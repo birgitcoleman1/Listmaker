@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { readSpreadsheet } from "./import-model.js";
-import { analyzeBook, matchRows, classify } from "./cleaner.js";
+import { analyzeBook, matchRows, classify, cleanLeads } from "./cleaner.js";
 import { planRun, executeRun } from "./autopilot.js";
 const types = ["Contact", "Company", "Event", "Lost & Found", "Excluded"];
 const fields = [
@@ -72,6 +72,7 @@ export default function WorkbookReview({
       matchRows(
         items.filter((r) => !r.done && r.type !== "Excluded"),
         contacts,
+        true,
       ),
     [items, contacts],
   );
@@ -199,6 +200,11 @@ export default function WorkbookReview({
         title,
       );
     }
+    X.utils.book_append_sheet(
+      book,
+      X.utils.json_to_sheet(cleanLeads(items)),
+      "Clean leads",
+    );
     add("Approved", approved);
     add("All review", [
       ...rows,
@@ -385,7 +391,7 @@ export default function WorkbookReview({
             </div>
             <div className="contact-controls">
               <button disabled={busy} onClick={() => run(save)}>
-                Export full review
+                Export clean leads and review
               </button>
             </div>
           </details>

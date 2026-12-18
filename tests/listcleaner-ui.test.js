@@ -97,13 +97,12 @@ test("Requires workspace assignment and fresh approval after edits", async () =>
     },
   });
   fireEvent.click(screen.getByText("Start ListCleaner"));
-  const decision = await screen.findByLabelText(/Match decision/);
-  const boxes = screen.getAllByLabelText("Approve record");
-  assert.ok(boxes[1].disabled);
-  fireEvent.click(boxes[0]);
-  fireEvent.change(decision, { target: { value: "new" } });
-  assert.ok(boxes[1].checked);
-  fireEvent.click(screen.getByText("Import approved (2)"));
+  await screen.findByText(/All done/);
+  assert.equal(screen.queryByLabelText(/Match decision/), null);
+  assert.equal(call.args.p_rows.length, 2);
+  assert.ok(
+    call.args.p_rows.every((r) => r.automatic && r.approved && !r.link),
+  );
   assert.equal(call.args.p_rows[1].separate, true);
   assert.equal(call.args.p_rows[1].email, "team@example.org");
   cleanup();

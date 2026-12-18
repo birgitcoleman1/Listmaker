@@ -99,11 +99,15 @@ insert into organizations(id,name) values ('${org}','Test');insert into organiza
     email: "TEST@example.org",
   };
   await assert.rejects(send([other]), /Email already exists/);
-  await assert.rejects(
-    send([{ ...other, separate: true, automatic: true }]),
-    /Email already exists/,
+  const automaticSql = fs.readFileSync(
+    "supabase/migrations/202612180003_listcleaner_auto_shared_email.sql",
+    "utf8",
   );
-  const separate = { ...other, separate: true };
+  await db.exec("reset role");
+  await db.exec(automaticSql);
+  await db.exec(automaticSql);
+  await db.exec("set role authenticated");
+  const separate = { ...other, separate: true, automatic: true };
   assert.equal((await send([separate])).imported, 1);
   assert.equal((await send([separate])).skipped, 1);
   assert.deepEqual(
@@ -170,6 +174,31 @@ insert into organizations(id,name) values ('${org}','Test');insert into organiza
     result.every((x) => x.email.split("@")[0] === x.first_name.toLowerCase()),
   );
   if (process.env.LC_SPIRITS) {
+    const shortened = analyzeBook(book, file).filter(
+      (r) => r.sheet === "BevNet+26" && r.row === 3,
+    );
+    assert.equal(shortened.length, 2);
+    assert.ok(
+      shortened.every(
+        (r) =>
+          r.email &&
+          r.first_name.toLowerCase().startsWith(r.email.split("@")[0]) &&
+          r.task === "Pending" &&
+          r.location === "LA",
+      ),
+    );
+    const runShort = async () =>
+      executeRun(
+        planRun(
+          shortened,
+          (await db.query("select * from contacts")).rows,
+          [],
+          "BeyondSpirits",
+        ),
+        write,
+      );
+    assert.deepEqual(await runShort(), { imported: 2, skipped: 0 });
+    assert.deepEqual(await runShort(), { imported: 0, skipped: 2 });
     const reversed = analyzeBook(book, file).filter(
       (x) => x.sheet === "BevNet+25" && x.row === 14,
     );

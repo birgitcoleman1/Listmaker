@@ -1,4 +1,5 @@
 import {
+  sharedInbox,
   coworkers,
   addresses,
   selectAddress,
@@ -316,17 +317,24 @@ export function analyzeBook(book, file) {
               : direct,
           ),
         );
-        const verifiedSplit =
+        const commonInbox =
           names.length > 1 &&
-          emails.length === names.length &&
-          direct.length === emails.length &&
-          new Set(assigned).size === names.length &&
-          assigned.every((address, index) => {
-            const first = key(names[index].split(/\s+/)[0]);
-            return (
-              address && first.length >= 3 && address.split("@")[0] === first
-            );
-          });
+          emails.length === 1 &&
+          addresses(get("email")).includes(emails[0]) &&
+          sharedInbox.test(emails[0].split("@")[0]);
+        if (commonInbox) assigned.fill(emails[0]);
+        const verifiedSplit =
+          commonInbox ||
+          (names.length > 1 &&
+            emails.length === names.length &&
+            direct.length === emails.length &&
+            new Set(assigned).size === names.length &&
+            assigned.every((address, index) => {
+              const first = key(names[index].split(/\s+/)[0]);
+              return (
+                address && first.length >= 3 && address.split("@")[0] === first
+              );
+            }));
         const extras =
           excluded || directory
             ? []
@@ -379,7 +387,7 @@ export function analyzeBook(book, file) {
               names.length > 1 &&
               !!email &&
               direct.includes(email) &&
-              nameMatches(name, [email]),
+              (commonInbox || nameMatches(name, [email])),
             company,
             email,
             emailCandidates: emails,
@@ -435,7 +443,7 @@ export function analyzeBook(book, file) {
   }
   return out;
 }
-export function matchRows(rows, contacts) {
+export function matchRows(rows, contacts, separateEmails = false) {
   const index = new Map();
   function keys(r) {
     const full = [key(r.first_name), key(r.last_name)].join(" ");
@@ -460,6 +468,43 @@ export function matchRows(rows, contacts) {
     if (r.type !== "Contact") return { ...r, matches: [] };
     const matches = distinct(keys(r).flatMap((k) => index.get(k) || []));
     add(r);
+    if (separateEmails && r.email) {
+      const other = matches.filter(
+        (m) =>
+          ![m.email, ...(m.additional_emails || [])].some(
+            (a) => key(a) === key(r.email),
+          ),
+      );
+      if (other.length !== matches.length)
+        return {
+          ...r,
+          matches: other,
+          separate: (other.length === 0 && !r.link) || r.separate,
+        };
+    }
     return { ...r, matches };
   });
+}
+
+export function cleanLeads(items) {
+  return items
+    .filter(
+      (r) => r.type === "Contact" && (r.done === "Processed" || r.approved),
+    )
+    .map((r) => ({
+      first_name: r.first_name,
+      last_name: r.last_name,
+      email: r.email,
+      company: r.company,
+      phone: r.phone,
+      job_title: r.job_title,
+      location: r.location,
+      source: r.source,
+      events: r.events,
+      follow_up: r.task,
+      notes: r.notes,
+      sheet: r.sheet,
+      row: r.row,
+      workspace: r.workspace,
+    }));
 }

@@ -7,13 +7,11 @@ const norm = (v) =>
     .replace(/\s+/g, " ");
 const person = (r) =>
   norm([r.first_name, r.last_name].filter(Boolean).join(" "));
-const sameIdentity = (a, b) =>
-  a.email && norm(a.email) === norm(b.email) && person(a) === person(b);
 const plainName = /^[\p{L}][\p{L}’'.-]*(?: [\p{L}][\p{L}’'.-]*){1,3}$/u;
 
 // A later conflict must also hold back the first occurrence.
 export function planRun(rows, contacts, companies, workspace) {
-  const matched = matchRows(rows, contacts);
+  const matched = matchRows(rows, contacts, true);
   const conflicts = new Set();
   const firms = new Map();
   for (const c of companies) {
@@ -92,18 +90,7 @@ export function planRun(rows, contacts, companies, workspace) {
         addresses.some((a) => norm(a) !== norm(r.email))
       )
         return hold("Check email ownership");
-      if (matches.length) {
-        if (
-          matches.length !== 1 ||
-          !matches[0].crm ||
-          !sameIdentity(r, matches[0]) ||
-          /^(info|hello|office|vc|capital|ventures|partners|foods|brands|beverage|company|consulting|group|team|sales|contact)@/i.test(
-            r.email,
-          )
-        )
-          return hold("Confirm CRM match");
-        r.link = "crm:" + matches[0].id;
-      }
+      if (matches.length) return hold("Confirm CRM match");
     } else return hold("Check event");
     return { ...r, automatic: true };
   });

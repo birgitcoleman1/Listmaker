@@ -3,7 +3,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readSpreadsheet } from "../src/import-model.js";
-import { analyzeBook, matchRows, eventsFor } from "../src/cleaner.js";
+import {
+  analyzeBook,
+  matchRows,
+  eventsFor,
+  cleanLeads,
+} from "../src/cleaner.js";
 
 test("Changing headers, adjacent tables, shared mail, roles and brands", () => {
   const rows = analyzeBook(
@@ -171,7 +176,7 @@ for (const [variable, count] of [
     },
   );
 }
-test("Autopilot holds both sides of a conflict and isolates workspace and CRM mismatches", () => {
+test("Same email never merges distinct source entries, even for identical names", () => {
   const rows = analyzeBook(
     [
       {
@@ -185,7 +190,9 @@ test("Autopilot holds both sides of a conflict and isolates workspace and CRM mi
     ],
     "ListMaker_BS_Import.xlsx",
   );
-  assert.ok(planRun(rows, [], [], "BeyondSpirits").every((r) => !r.automatic));
+  assert.ok(
+    planRun(rows, [], [], "BeyondSpirits").every((r) => r.automatic && !r.link),
+  );
   assert.ok(!planRun(rows.slice(0, 1), [], [], "BeyondBrands")[0].automatic);
   const crm = {
     id: "known",
@@ -193,14 +200,18 @@ test("Autopilot holds both sides of a conflict and isolates workspace and CRM mi
     last_name: "Smith",
     email: "jane@demo.org",
   };
-  assert.equal(
-    planRun(rows.slice(0, 1), [crm], [], "BeyondSpirits")[0].link,
-    "crm:known",
-  );
+  for (const match of [
+    crm,
+    { ...crm, last_name: "Jones" },
+    { ...crm, email: null, additional_emails: ["JANE@DEMO.ORG"] },
+  ]) {
+    const [r] = planRun(rows.slice(0, 1), [match], [], "BeyondSpirits");
+    assert.ok(r.automatic && r.separate && !r.link);
+  }
   assert.ok(
     !planRun(
       rows.slice(0, 1),
-      [{ ...crm, last_name: "Jones" }],
+      [{ ...crm, email: "other@example.org" }],
       [],
       "BeyondSpirits",
     )[0].automatic,
@@ -309,8 +320,12 @@ test("Two distinct personal inboxes qualify a split with a shared family name", 
       ["June", "Smith", "june@example.org", true],
     ],
   );
+  assert.ok(
+    parse("team@example.org").every(
+      (r) => r.automatic && r.email === "team@example.org",
+    ),
+  );
   for (const emails of [
-    "team@example.org",
     "alex@example.org",
     "alex@example.org,office@example.org",
     "alex@example.org,alex@example.org",
@@ -439,4 +454,60 @@ test("Inline email labels do not drop a second person or assign their inbox to t
   );
   const plan = planRun(rows, [], [], "BeyondBrands");
   assert.ok(plan[0].why && plan[1].automatic);
+});
+test("Shortened first names match uniquely regardless of order and ties stay unresolved", () => {
+  const plan = (people) =>
+    planRun(
+      analyzeBook(
+        [
+          {
+            name: "Partners",
+            matrix: [
+              ["Company", "People", "Email"],
+              ["Demo", people, "steph@example.org, jake@example.org"],
+            ],
+          },
+        ],
+        "demo",
+      ),
+      [],
+      [],
+      "BeyondSpirits",
+    );
+  const pair = plan("Jake Jones, Stephanie Smith");
+  assert.deepEqual(
+    pair.map((r) => r.email),
+    ["jake@example.org", "steph@example.org"],
+  );
+  assert.ok(pair.every((r) => r.automatic));
+  const mixed = plan("Stephanie Smith + Stephen Lane + Jake Jones");
+  assert.ok(mixed[2].automatic);
+  assert.ok(mixed.slice(0, 2).every((r) => !r.automatic && !r.email));
+});
+
+test("One clean export row per processed lead even with a shared inbox", async () => {
+  const rows = analyzeBook(
+    [
+      {
+        name: "Partners",
+        matrix: [
+          ["Company", "People", "Email"],
+          ["Sample", "Anna West + Ben Jones", "team@sample.org"],
+          ["Sample", "Unknown", ""],
+        ],
+      },
+    ],
+    "demo",
+  );
+  const plan = planRun(rows, [], [], "BeyondBrands");
+  await executeRun(plan, async (group) => ({
+    data: { imported: group.length, skipped: 0 },
+  }));
+  assert.deepEqual(
+    cleanLeads(plan).map((r) => [r.first_name, r.email]),
+    [
+      ["Anna", "team@sample.org"],
+      ["Ben", "team@sample.org"],
+    ],
+  );
 });
