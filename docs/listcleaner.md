@@ -8,7 +8,7 @@ Open /lm/listcleaner, check your workspace and start cleaning. File uploads and 
 
 Drafts use IndexedDB on this browser and site, scoped by signed-in user and workspace. They are not synced or encrypted separately. Avoid shared browser profiles. Clearing site data removes local batches. Export before clearing storage. Delete local batch leaves CRM records alone. The separate Import records screen remains a direct importer.
 
-Move to Listmaker becomes available after every unresolved row in the current batch has been handled. Confirm the workspace and count. Only then are contacts, companies, events, history and selected tasks and deals written. Queued email changes and Lost & Found entries run last. Large batches use multiple transactions. If interrupted, inspect the transfer summary and CRM before retrying. Import receipts skip unchanged rows by filename, source position and original cells. Moving rows or changing source formats can create new entries. No outreach starts automatically.
+Move to Listmaker becomes available as soon as the batch has ready records and local saving finishes. Confirmed records leave the parking lot after each successful transaction. Empty batches disappear. Unresolved and failed records stay parked. Confirm the workspace and count. Only then are contacts, companies, events, history and selected tasks and deals written. Queued email changes and Lost & Found entries run last. Large batches use multiple transactions. If interrupted, inspect the transfer summary and CRM before retrying. Import receipts skip unchanged rows by filename, source position and original cells. Moving rows or changing source formats can create new entries. No outreach starts automatically.
 
 ### Trial cleanup
 

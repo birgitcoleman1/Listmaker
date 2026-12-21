@@ -229,11 +229,20 @@ export default function WorkbookReview({
       ),
     [items, contacts],
   );
-  const complete = items.filter((r) => r.done === "Processed").length;
+
   const excluded = items.filter(
     (r) => r.type === "Excluded" || r.done === "Skipped",
   ).length;
-  const needsReview = (r) => !r.approved || !!issue(r, workspace);
+  const readyIds = new Set();
+  for (const r of rows) {
+    if (!r.approved || issue(r, workspace)) continue;
+    if (r.link && !r.link.startsWith("crm:") && !readyIds.has(r.link)) continue;
+    if (!r.fillId && !r.queuedLost) readyIds.add(r.id);
+  }
+  const needsReview = (r) =>
+    r.fillId || r.queuedLost
+      ? !r.approved || !!issue(r, workspace)
+      : !readyIds.has(r.id);
   const unresolved = rows.filter(needsReview);
   const approved = rows.filter((r) => !needsReview(r));
   const filters = {
@@ -366,8 +375,7 @@ export default function WorkbookReview({
       throw Error("This contact changed. Refresh before trying again.");
   }
   async function commit() {
-    if (!loaded || !batchId || !approved.length || unresolved.length || saving)
-      return;
+    if (!loaded || !batchId || !approved.length || saving) return;
     const chunks = releaseGroups(
       approved.filter((r) => !r.fillId && !r.queuedLost),
     );
@@ -377,11 +385,13 @@ export default function WorkbookReview({
       !confirm(
         "Move " +
           approved.length +
-          " reviewed records from " +
+          " ready records from " +
           items[0].file +
           " to " +
           workspace +
-          "? Includes " +
+          "? " +
+          unresolved.length +
+          " awaiting review will stay parked. Includes " +
           updates.length +
           " email updates, " +
           lost.length +
@@ -393,16 +403,13 @@ export default function WorkbookReview({
     let current = items,
       processed = 0,
       skipped = 0;
-    async function finish(group, label = "Processed") {
+    const batch = batches.find((b) => b.id === batchId);
+    async function finish(group) {
       const ids = new Set(group.map((r) => r.id));
-      current = current.map((r) =>
-        ids.has(r.id) ? { ...r, done: label, approved: false } : r,
-      );
-      await store.save({
-        ...batches.find((b) => b.id === batchId),
-        items: current,
-      });
+      current = current.filter((r) => !ids.has(r.id));
       processed += group.length;
+      if (current.length) await store.save({ ...batch, items: current });
+      else await store.remove(batchId);
       tell("Moved " + processed + " of " + approved.length);
     }
     try {
@@ -415,6 +422,8 @@ export default function WorkbookReview({
           })),
         });
         if (error) throw error;
+        if (data?.imported + data?.skipped !== group.length)
+          throw Error("Listmaker did not confirm the full group.");
         skipped += data.skipped;
         await finish(group);
       }
@@ -433,7 +442,7 @@ export default function WorkbookReview({
           source_row: r.row,
           reason: "ListCleaner review",
         });
-        await finish([r], "Sent to Lost & Found");
+        await finish([r]);
       }
       tell(
         processed - skipped + " imported · " + skipped + " already processed",
@@ -446,8 +455,26 @@ export default function WorkbookReview({
           e.message,
       );
     } finally {
-      set(current);
-      if (processed) await onImported?.();
+      if (processed) {
+        if (current.length) {
+          index(
+            batches.map((b) =>
+              b.id === batchId ? { ...batch, items: current } : b,
+            ),
+          );
+          set(current);
+        } else {
+          index(batches.filter((b) => b.id !== batchId));
+          setBatch("");
+          set([]);
+          inventory([]);
+        }
+        go(0);
+        select("");
+        show("Needs review");
+        search("");
+        await onImported?.();
+      }
     }
   }
   const eventNames = [
@@ -467,8 +494,8 @@ export default function WorkbookReview({
       <h3>ListCleaner 2.0</h3>
       <p>
         Clean all tabs and park the results. Nothing goes to{" "}
-        <strong>{workspace}</strong> until you finish review and confirm the
-        transfer.
+        <strong>{workspace}</strong> until you confirm the transfer. Moved leads
+        leave ListCleaner. Leads needing review stay parked.
       </p>
       <h4>Parking lot · {batches.length} batches</h4>
       <p>
@@ -486,6 +513,7 @@ export default function WorkbookReview({
                 openBatch(batches.find((b) => b.id === e.target.value))
               }
             >
+              {!batchId && <option value="">Choose a parked batch</option>}
               {batches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.items[0].file} · {new Date(b.created).toLocaleString()}
@@ -495,7 +523,7 @@ export default function WorkbookReview({
           </label>
           <button
             className="secondary"
-            disabled={busy}
+            disabled={busy || !batchId}
             onClick={() => run(discard)}
           >
             Delete local batch
@@ -612,7 +640,7 @@ export default function WorkbookReview({
           </h4>
           <p>
             {items[0].file} · {sheets.length} sheets · {approved.length} ready ·{" "}
-            {complete} processed · {excluded} excluded
+            {excluded} excluded
           </p>
           <details>
             <summary>Filters and export</summary>
@@ -689,9 +717,7 @@ export default function WorkbookReview({
           </details>
           <div className="contact-controls">
             <button
-              disabled={
-                busy || !approved.length || !!unresolved.length || !!saving
-              }
+              disabled={busy || !approved.length || !!saving}
               onClick={() => run(commit)}
             >
               Move to Listmaker ({approved.length})

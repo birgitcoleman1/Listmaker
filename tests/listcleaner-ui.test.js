@@ -24,11 +24,13 @@ test("Cleaning, editing and reopening batches never writes before explicit trans
     packages: "external",
   });
   const { default: Review } = await import(out.href);
-  let call;
+  let call,
+    fail = false;
   const db = {
     rpc: async (fn, args) => {
       call = { fn, args };
-      return { data: { imported: 1, skipped: 0 } };
+      if (fail) return { error: Error("offline") };
+      return { data: { imported: args.p_rows.length, skipped: 0 } };
     },
   };
   const drafts = new Map();
@@ -108,11 +110,30 @@ test("Cleaning, editing and reopening batches never writes before explicit trans
   await start();
   await screen.findByText(/need your attention/);
   assert.equal(call, undefined);
-  assert.ok(screen.getByText("Move to Listmaker (1)").disabled);
+  assert.equal(drafts.size, 1);
+  const template = [...drafts.values()][0].items.find(
+    (r) => r.first_name === "Alice",
+  );
+  fail = true;
+  await move(1);
+  await screen.findByText(/Transfer stopped/);
+  assert.equal([...drafts.values()][0].items.length, 2);
+  fail = false;
+  await move(1);
+  await screen.findByText(/1 imported/);
+  assert.deepEqual(
+    call.args.p_rows.map((r) => r.first_name),
+    ["Alice"],
+  );
+  assert.deepEqual(
+    [...drafts.values()][0].items.map((r) => r.first_name),
+    ["Joe"],
+  );
+  call = undefined;
   cleanup();
   mount();
   await screen.findByText(/need your attention/);
-  assert.equal(drafts.size, 2);
+  assert.equal(drafts.size, 1);
   assert.equal(call, undefined);
   assert.equal(screen.queryByText(/Alice Jones/), null);
   assert.equal(screen.getAllByLabelText("Approve record").length, 1);
@@ -132,8 +153,10 @@ test("Cleaning, editing and reopening batches never writes before explicit trans
   await start();
   await screen.findByText(/Review complete/);
   assert.equal(call, undefined);
-  assert.equal(drafts.size, 3);
+  assert.equal(drafts.size, 2);
   await move(2);
+  await screen.findByText(/2 imported/);
+  assert.equal(drafts.size, 1);
   assert.equal(screen.queryByLabelText(/Match decision/), null);
   assert.equal(call.args.p_rows.length, 2);
   assert.ok(
@@ -141,6 +164,23 @@ test("Cleaning, editing and reopening batches never writes before explicit trans
   );
   assert.equal(call.args.p_rows[1].separate, true);
   assert.equal(call.args.p_rows[1].email, "team@example.org");
+  cleanup();
+  const batch = [...drafts.values()][0];
+  const parked = structuredClone(batch.items);
+  batch.items.push(
+    ...Array.from({ length: 404 }, (_, i) => ({
+      ...template,
+      id: "ready-" + i,
+      row: i + 10,
+      last_name: "Jones" + i,
+      email: "alice" + i + "@example.org",
+    })),
+  );
+  mount();
+  await move(404);
+  await screen.findByText(/404 imported/);
+  assert.equal(call.args.p_rows.length, 404);
+  assert.deepEqual(drafts.get(batch.id).items, parked);
   cleanup();
 });
 test("Linked rows stay in the same transfer transaction across chunk boundaries", async () => {
