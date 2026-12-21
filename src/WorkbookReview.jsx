@@ -1,3 +1,4 @@
+import { clientId, loadGoogle, readGoogle } from "./google-sheet.js";
 import React, { useMemo, useState } from "react";
 import { readSpreadsheet } from "./import-model.js";
 import { analyzeBook, matchRows, classify, cleanLeads } from "./cleaner.js";
@@ -58,6 +59,10 @@ export default function WorkbookReview({
   api,
   onImported,
 }) {
+  const [mode, setMode] = useState("file"),
+    [link, setLink] = useState(""),
+    [privateSheet, setPrivate] = useState(false),
+    [ready, setReady] = useState(false);
   const [file, choose] = useState(null),
     [items, set] = useState([]),
     [sheets, inventory] = useState([]),
@@ -140,18 +145,24 @@ export default function WorkbookReview({
   }
   async function upload(file) {
     if (
-      !file ||
+      (mode === "file" ? !file : !link.trim()) ||
       (items.length &&
         !confirm("Replace the current review? Export first to keep a copy."))
     )
       return;
     tell("Reading every sheet…");
-    const book = await readSpreadsheet(await file.arrayBuffer(), file.name, {
-      emailLinks: true,
-    });
+    const { book, name } =
+      mode === "google"
+        ? await readGoogle(link, org, db, privateSheet)
+        : {
+            book: await readSpreadsheet(await file.arrayBuffer(), file.name, {
+              emailLinks: true,
+            }),
+            name: file.name,
+          };
     if (book.some((s) => s.matrix.length >= 5021))
       throw Error("Split sheets with 5,021 or more rows before reviewing.");
-    const result = analyzeBook(book, file.name);
+    const result = analyzeBook(book, name);
     if (!result.length) throw Error("No records detected");
     inventory(book.map((s) => s.name));
     const plan = planRun(result, contacts, companies, workspace);
@@ -174,6 +185,7 @@ export default function WorkbookReview({
     }
     set(plan);
     choose(null);
+    setLink("");
     tell(
       totals.imported + " imported · " + totals.skipped + " already processed",
     );
@@ -286,25 +298,102 @@ export default function WorkbookReview({
     <section className="panel">
       <h3>ListCleaner 2.0</h3>
       <p>
-        Choose a file and start. Clear records and their events go straight into{" "}
+        Choose a file or paste a Google Sheets link. All tabs are included.
+        Clear records and their events go straight into{" "}
         <strong>{workspace}</strong>. Only uncertain records need your
         attention. No emails or workflows start.
       </p>
-      <label>
-        Choose workbook
-        <input
-          type="file"
-          disabled={busy}
-          accept=".xlsx,.xls,.csv"
-          onChange={(e) => {
-            choose(e.target.files[0]);
-            e.target.value = "";
-          }}
-        />
-      </label>
-      {file && <p>{file.name}</p>}
+      <div className="contact-controls">
+        {[
+          ["file", "Upload file"],
+          ["google", "Google Sheets link"],
+        ].map(([key, title]) => (
+          <button
+            key={key}
+            disabled={busy}
+            aria-pressed={mode === key}
+            className={mode === key ? "" : "secondary"}
+            onClick={() => {
+              setMode(key);
+              tell("");
+            }}
+          >
+            {title}
+          </button>
+        ))}
+      </div>
+      {mode === "file" ? (
+        <>
+          <label>
+            Choose workbook
+            <input
+              type="file"
+              disabled={busy}
+              accept=".xlsx,.xls,.csv"
+              onChange={(e) => {
+                choose(e.target.files[0]);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          {file && <p>{file.name}</p>}
+        </>
+      ) : (
+        <>
+          <label>
+            Google Sheets URL
+            <input
+              disabled={busy}
+              type="url"
+              autoComplete="off"
+              placeholder="https://docs.google.com/spreadsheets/d/…"
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+            />
+          </label>
+          <p>
+            Imports all tabs once, even if the link opens a single tab. Use the
+            same source for repeat imports to avoid duplicates.
+          </p>
+          {clientId ? (
+            <label>
+              <input
+                type="checkbox"
+                checked={privateSheet}
+                disabled={busy}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setPrivate(checked);
+                  if (checked)
+                    loadGoogle()
+                      .then(() => setReady(true))
+                      .catch((err) => {
+                        setPrivate(false);
+                        tell(err.message);
+                      });
+                }}
+              />
+              Restricted sheet · sign in with Google for read-only access
+            </label>
+          ) : (
+            <p>
+              Link access must already be enabled. For private data, keep the
+              sheet restricted and upload an Excel copy until Google sign-in is
+              configured.
+            </p>
+          )}
+        </>
+      )}
+
       <button
-        disabled={!file || busy || !workspace || !org}
+        disabled={
+          (mode === "file"
+            ? !file
+            : !link.trim() || (privateSheet && !ready)) ||
+          busy ||
+          !workspace ||
+          !org
+        }
         onClick={() => run(() => upload(file))}
       >
         {busy ? "Working…" : "Start ListCleaner"}
