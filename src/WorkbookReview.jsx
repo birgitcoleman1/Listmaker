@@ -2,7 +2,8 @@ import { clientId, loadGoogle, readGoogle } from "./google-sheet.js";
 import React, { useMemo, useState } from "react";
 import { readSpreadsheet } from "./import-model.js";
 import { analyzeBook, matchRows, classify, cleanLeads } from "./cleaner.js";
-import { planRun, executeRun } from "./autopilot.js";
+import { parkingStore, releaseGroups } from "./parking.js";
+import { planRun } from "./autopilot.js";
 const types = ["Contact", "Company", "Event", "Lost & Found", "Excluded"];
 const fields = [
   "first_name",
@@ -27,6 +28,21 @@ const linkId = (x) => (x.crm ? "crm:" + x.id : x.id);
 const same = (a, b) => a?.trim().toLowerCase() === b?.trim().toLowerCase();
 function issue(r, workspace) {
   if (r.done) return r.done;
+  if (
+    workspace &&
+    workspace === r.workspace &&
+    r.queuedLost &&
+    r.type === "Lost & Found"
+  )
+    return "";
+  if (
+    r.fillId &&
+    workspace === r.workspace &&
+    r.email &&
+    r.matches.some((m) => m.crm && m.id === r.fillId && !m.email)
+  )
+    return "";
+  if (r.fillId) return "Recheck existing contact";
   if (!types.slice(0, 3).includes(r.type)) return "Outside import";
   if (!workspace || workspace !== r.workspace) return "Confirm workspace";
   if (r.type === "Event" && !r.events.trim()) return "Enter an event";
@@ -51,6 +67,9 @@ function issue(r, workspace) {
 }
 export default function WorkbookReview({
   db,
+  owner,
+  parking,
+  storage,
   org,
   workspace,
   companies = [],
@@ -67,11 +86,140 @@ export default function WorkbookReview({
     [items, set] = useState([]),
     [sheets, inventory] = useState([]),
     [sheet, select] = useState(""),
-    [filter, show] = useState("All"),
+    [filter, show] = useState("Needs review"),
     [query, search] = useState(""),
     [page, go] = useState(0),
     [busy, lock] = useState(false),
     [message, tell] = useState("");
+  const store = useMemo(
+    () => storage || parkingStore(owner, org),
+    [storage, owner, org],
+  );
+  const [batches, index] = useState([]),
+    [batchId, setBatch] = useState(""),
+    [loaded, load] = useState(false),
+    [saving, status] = useState("");
+  const pending = React.useRef(Promise.resolve());
+  function openBatch(batch) {
+    setBatch(batch?.id || "");
+    set(batch?.items || []);
+    inventory(batch?.sheets || []);
+    go(0);
+    select("");
+    show("Needs review");
+    search("");
+    tell("");
+  }
+  React.useEffect(() => {
+    let active = true;
+    store
+      .list()
+      .then((list) => {
+        if (active) {
+          list.sort((a, b) => b.created - a.created);
+          index(list);
+          openBatch(list[0]);
+          load(true);
+        }
+      })
+      .catch(() => {
+        if (active)
+          tell("Parking lot unavailable. Enable browser storage and reload.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [store]);
+  React.useEffect(() => {
+    if (!batchId || !loaded) return;
+    const batch = batches.find((b) => b.id === batchId);
+    if (!batch || batch.items === items) return;
+    const updated = { ...batch, items };
+    index((old) => old.map((b) => (b.id === batchId ? updated : b)));
+    status("Saving…");
+    const task = pending.current
+      .catch(() => {})
+      .then(() => store.save(updated));
+    pending.current = task;
+    task.then(
+      () => {
+        if (pending.current === task) status("");
+      },
+      () => {
+        if (pending.current === task)
+          status("Save failed. Export before leaving.");
+      },
+    );
+  }, [items, batchId, loaded, store]);
+  async function park(records, sheetNames) {
+    if (!loaded) throw Error("Parking lot is still loading.");
+    const batch = {
+      id: crypto.randomUUID(),
+      created: Date.now(),
+      items: records,
+      sheets: sheetNames,
+    };
+    await pending.current;
+    await store.save(batch);
+    index((old) => [batch, ...old]);
+    openBatch(batch);
+    status("");
+  }
+  React.useImperativeHandle(parking, () => ({
+    async parkAI(data, file) {
+      if (busy) throw Error("Wait for the current action to finish.");
+      await park(
+        data.map((d, i) => ({
+          ...Object.fromEntries(fields.map((k) => [k, ""])),
+          ...d,
+          id: "AI:" + (i + 1),
+          file,
+          sheet: "AI",
+          row: i + 1,
+          column: 1,
+          kind: "AI",
+          type: "Contact",
+          workspace,
+          original: [d.notes],
+          approved: true,
+        })),
+        ["AI"],
+      );
+    },
+    async parkLost(r, file) {
+      if (busy) throw Error("Wait for the current action to finish.");
+      await park(
+        [
+          {
+            ...Object.fromEntries(fields.map((k) => [k, ""])),
+            id: r.id,
+            file,
+            sheet: "AI",
+            row: r.row,
+            column: 1,
+            kind: "AI",
+            type: "Lost & Found",
+            workspace,
+            original: [JSON.stringify(r.source)],
+            queuedLost: true,
+            approved: true,
+          },
+        ],
+        ["AI"],
+      );
+    },
+  }));
+  async function discard() {
+    if (!confirm("Delete this local batch? This leaves Listmaker unchanged."))
+      return;
+    await pending.current.catch(() => {});
+    pending.current = Promise.resolve();
+    await store.remove(batchId);
+    const remaining = batches.filter((b) => b.id !== batchId);
+    index(remaining);
+    openBatch(remaining[0]);
+    status("");
+  }
   const rows = useMemo(
     () =>
       matchRows(
@@ -85,10 +233,13 @@ export default function WorkbookReview({
   const excluded = items.filter(
     (r) => r.type === "Excluded" || r.done === "Skipped",
   ).length;
-  const approved = rows.filter((r) => r.approved);
+  const needsReview = (r) => !r.approved || !!issue(r, workspace);
+  const unresolved = rows.filter(needsReview);
+  const approved = rows.filter((r) => !needsReview(r));
   const filters = {
+    "Needs review": needsReview,
     All: () => true,
-    Approved: (r) => r.approved,
+    Approved: (r) => !needsReview(r),
     "Email found": (r) => r.emailCandidates?.length > 0,
     Matches: (r) => r.matches.length > 0,
     Warnings: (r) => !!r.warning,
@@ -125,7 +276,7 @@ export default function WorkbookReview({
     set((old) =>
       old.map((x) =>
         x.id === row.id
-          ? { ...x, approved: false, ...patch }
+          ? { ...x, approved: false, fillId: null, queuedLost: false, ...patch }
           : x.link === row.id && !patch.approved
             ? { ...x, approved: false }
             : x,
@@ -144,12 +295,7 @@ export default function WorkbookReview({
     }
   }
   async function upload(file) {
-    if (
-      (mode === "file" ? !file : !link.trim()) ||
-      (items.length &&
-        !confirm("Replace the current review? Export first to keep a copy."))
-    )
-      return;
+    if (mode === "file" ? !file : !link.trim()) return;
     tell("Reading every sheet…");
     const { book, name } =
       mode === "google"
@@ -164,36 +310,14 @@ export default function WorkbookReview({
       throw Error("Split sheets with 5,021 or more rows before reviewing.");
     const result = analyzeBook(book, name);
     if (!result.length) throw Error("No records detected");
-    inventory(book.map((s) => s.name));
     const plan = planRun(result, contacts, companies, workspace);
-    let totals;
-    try {
-      totals = await executeRun(
-        plan,
-        (p_rows) => db.rpc("import_listcleaner", { p_org: org, p_rows }),
-        (n, total) =>
-          tell("Processing " + n + " of " + total + " clear records…"),
-      );
-    } catch (e) {
-      if (plan.some((r) => r.done)) await onImported?.();
-      throw Error(
-        "Run stopped. " +
-          plan.filter((r) => r.done).length +
-          " records processed this run. Run the same file again to resume. " +
-          e.message,
-      );
-    }
-    set(plan);
+    await park(
+      plan.map((r) => ({ ...r, approved: !!r.automatic })),
+      book.map((s) => s.name),
+    );
     choose(null);
     setLink("");
-    tell(
-      totals.imported + " imported · " + totals.skipped + " already processed",
-    );
-    go(0);
-    select("");
-    show("All");
-    search("");
-    if (plan.some((r) => r.done)) await onImported?.();
+    tell("Saved in the parking lot. Nothing was sent to Listmaker.");
   }
   async function save() {
     const X = await import("xlsx"),
@@ -226,61 +350,105 @@ export default function WorkbookReview({
     add("Excluded", items.filter(filters.Excluded));
     X.writeFile(book, "ListCleaner-Review.xlsx");
   }
-  async function fillEmail(r, m) {
-    if (
-      !confirm(
-        "Add " +
-          r.email +
-          " to " +
-          name(m) +
-          " in " +
-          workspace +
-          "? This saves only the missing email and returns the contact to lead review.",
-      )
-    )
-      return;
+  async function fillEmail(r) {
     const { data, error } = await db
       .from("contacts")
       .update({ email: r.email })
       .eq("organization_id", org)
-      .eq("id", m.id)
-      .eq("first_name", m.first_name)
-      .eq("last_name", m.last_name)
+      .eq("id", r.fillId)
+      .eq("first_name", r.fillFirst)
+      .eq("last_name", r.fillLast)
       .is("quarantined_at", null)
       .or('email.is.null,email.eq.""')
       .select("id");
     if (error) throw error;
     if (!data?.length)
       throw Error("This contact changed. Refresh before trying again.");
-    change(r, { done: "Processed" });
-    tell("Email saved for " + name(m));
-    await onImported?.();
   }
   async function commit() {
-    const blocked = approved.find((r) => issue(r, workspace));
-    if (blocked) throw Error(blocked.id + " · " + issue(blocked, workspace));
+    if (!loaded || !batchId || !approved.length || unresolved.length || saving)
+      return;
+    const chunks = releaseGroups(
+      approved.filter((r) => !r.fillId && !r.queuedLost),
+    );
+    const updates = approved.filter((r) => r.fillId),
+      lost = approved.filter((r) => r.queuedLost);
     if (
       !confirm(
-        "Import " +
+        "Move " +
           approved.length +
-          " approved records into " +
+          " reviewed records from " +
+          items[0].file +
+          " to " +
           workspace +
-          " including their listed events, history and selected tasks or deals? Existing contact fields will stay unchanged.",
+          "? Includes " +
+          updates.length +
+          " email updates, " +
+          lost.length +
+          " Lost & Found entries, listed events and selected tasks or deals. No outreach will start.",
       )
     )
       return;
-    const { data, error } = await db.rpc("import_listcleaner", {
-      p_org: org,
-      p_rows: approved.map(({ matches, ...r }) => r),
-    });
-    if (error) throw error;
-    set((old) =>
-      old.map((x) =>
-        x.approved ? { ...x, approved: false, done: "Processed" } : x,
-      ),
-    );
-    tell(data.imported + " imported · " + data.skipped + " already processed");
-    await onImported?.();
+    await pending.current;
+    let current = items,
+      processed = 0,
+      skipped = 0;
+    async function finish(group, label = "Processed") {
+      const ids = new Set(group.map((r) => r.id));
+      current = current.map((r) =>
+        ids.has(r.id) ? { ...r, done: label, approved: false } : r,
+      );
+      await store.save({
+        ...batches.find((b) => b.id === batchId),
+        items: current,
+      });
+      processed += group.length;
+      tell("Moved " + processed + " of " + approved.length);
+    }
+    try {
+      for (const group of chunks) {
+        const { data, error } = await db.rpc("import_listcleaner", {
+          p_org: org,
+          p_rows: group.map(({ matches, ...r }) => ({
+            ...r,
+            parkingRelease: batchId,
+          })),
+        });
+        if (error) throw error;
+        skipped += data.skipped;
+        await finish(group);
+      }
+      for (const r of updates) {
+        await fillEmail(r);
+        await finish([r]);
+      }
+      for (const r of lost) {
+        await api("create", {
+          original_data: {
+            sheet: r.sheet,
+            column: r.column,
+            cells: r.original,
+          },
+          source_file: r.file,
+          source_row: r.row,
+          reason: "ListCleaner review",
+        });
+        await finish([r], "Sent to Lost & Found");
+      }
+      tell(
+        processed - skipped + " imported · " + skipped + " already processed",
+      );
+    } catch (e) {
+      throw Error(
+        "Transfer stopped after " +
+          processed +
+          " records. Check the remaining batch. " +
+          e.message,
+      );
+    } finally {
+      set(current);
+      if (processed) await onImported?.();
+    }
   }
   const eventNames = [
     ...new Set(
@@ -298,11 +466,42 @@ export default function WorkbookReview({
     <section className="panel">
       <h3>ListCleaner 2.0</h3>
       <p>
-        Choose a file or paste a Google Sheets link. All tabs are included.
-        Clear records and their events go straight into{" "}
-        <strong>{workspace}</strong>. Only uncertain records need your
-        attention. No emails or workflows start.
+        Clean all tabs and park the results. Nothing goes to{" "}
+        <strong>{workspace}</strong> until you finish review and confirm the
+        transfer.
       </p>
+      <h4>Parking lot · {batches.length} batches</h4>
+      <p>
+        Saved in this browser for this account and workspace. Clearing site data
+        removes local drafts. {saving}
+      </p>
+      {!!batches.length && (
+        <div className="contact-controls">
+          <label>
+            Parked batch
+            <select
+              value={batchId}
+              disabled={busy || !!saving}
+              onChange={(e) =>
+                openBatch(batches.find((b) => b.id === e.target.value))
+              }
+            >
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.items[0].file} · {new Date(b.created).toLocaleString()}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="secondary"
+            disabled={busy}
+            onClick={() => run(discard)}
+          >
+            Delete local batch
+          </button>
+        </div>
+      )}
       <div className="contact-controls">
         {[
           ["file", "Upload file"],
@@ -352,7 +551,7 @@ export default function WorkbookReview({
             />
           </label>
           <p>
-            Imports all tabs once, even if the link opens a single tab. Use the
+            Reads all tabs once, even if the link opens a single tab. Use the
             same source for repeat imports to avoid duplicates.
           </p>
           {clientId ? (
@@ -391,6 +590,8 @@ export default function WorkbookReview({
             ? !file
             : !link.trim() || (privateSheet && !ready)) ||
           busy ||
+          !loaded ||
+          !!saving ||
           !workspace ||
           !org
         }
@@ -403,13 +604,15 @@ export default function WorkbookReview({
       {!busy && !!items.length && (
         <>
           <h4>
-            {rows.length
-              ? rows.length + " need your attention"
-              : "All done — nothing to review"}
+            {unresolved.length
+              ? unresolved.length + " need your attention"
+              : approved.length
+                ? "Review complete · ready to move"
+                : "Nothing left to move"}
           </h4>
           <p>
-            {items[0].file} · {sheets.length} sheets · {complete} processed ·{" "}
-            {excluded} excluded
+            {items[0].file} · {sheets.length} sheets · {approved.length} ready ·{" "}
+            {complete} processed · {excluded} excluded
           </p>
           <details>
             <summary>Filters and export</summary>
@@ -484,16 +687,38 @@ export default function WorkbookReview({
               </button>
             </div>
           </details>
-          {!!approved.length && (
-            <div className="contact-controls">
-              <button
-                disabled={busy || !approved.length || approved.length > 1000}
-                onClick={() => run(commit)}
-              >
-                Import approved ({approved.length})
-              </button>
-            </div>
-          )}
+          <div className="contact-controls">
+            <button
+              disabled={
+                busy || !approved.length || !!unresolved.length || !!saving
+              }
+              onClick={() => run(commit)}
+            >
+              Move to Listmaker ({approved.length})
+            </button>
+            <button
+              className="secondary"
+              onClick={() => {
+                show("Needs review");
+                select("");
+                search("");
+                go(0);
+              }}
+            >
+              Needs review ({unresolved.length})
+            </button>
+            <button
+              className="secondary"
+              onClick={() => {
+                show("Approved");
+                select("");
+                search("");
+                go(0);
+              }}
+            >
+              Ready ({approved.length})
+            </button>
+          </div>
           {list.length > 15 && (
             <div className="contact-controls">
               <button disabled={!offset} onClick={() => go(offset - 1)}>
@@ -566,9 +791,16 @@ export default function WorkbookReview({
                       <button
                         disabled={busy}
                         key={m.id}
-                        onClick={() => run(() => fillEmail(r, m))}
+                        onClick={() =>
+                          change(r, {
+                            approved: true,
+                            fillId: m.id,
+                            fillFirst: m.first_name,
+                            fillLast: m.last_name,
+                          })
+                        }
                       >
-                        Add missing email to {name(m)}
+                        Queue email update for {name(m)}
                       </button>
                     ))}
                 <details>
@@ -697,30 +929,10 @@ export default function WorkbookReview({
                       <button
                         disabled={r.workspace !== workspace}
                         onClick={() =>
-                          run(async () => {
-                            if (
-                              !confirm(
-                                "Send original to Lost & Found in " +
-                                  workspace +
-                                  "?",
-                              )
-                            )
-                              return;
-                            await api("create", {
-                              original_data: {
-                                sheet: r.sheet,
-                                column: r.column,
-                                cells: r.original,
-                              },
-                              source_file: r.file,
-                              source_row: r.row,
-                              reason: "ListCleaner review",
-                            });
-                            change(r, { done: "Sent to Lost & Found" });
-                          })
+                          change(r, { queuedLost: true, approved: true })
                         }
                       >
-                        Send to Lost &amp; Found
+                        Queue for Lost &amp; Found
                       </button>
                     )}
                   </fieldset>

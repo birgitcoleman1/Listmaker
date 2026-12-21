@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { build } from "esbuild";
 import React from "react";
-test("Requires workspace assignment and fresh approval after edits", async () => {
+test("Cleaning, editing and reopening batches never writes before explicit transfer", async () => {
   const { window } = new JSDOM("<body/>");
   Object.assign(globalThis, {
     window,
@@ -12,7 +12,7 @@ test("Requires workspace assignment and fresh approval after edits", async () =>
     Node: window.Node,
     confirm: () => true,
   });
-  const { render, screen, fireEvent, cleanup } =
+  const { render, screen, fireEvent, cleanup, waitFor } =
     await import("@testing-library/react");
   const out = new URL("../.qa/review.mjs", import.meta.url);
   await build({
@@ -31,9 +31,33 @@ test("Requires workspace assignment and fresh approval after edits", async () =>
       return { data: { imported: 1, skipped: 0 } };
     },
   };
-  render(
-    React.createElement(Review, { db, org: "org", workspace: "BeyondBrands" }),
-  );
+  const drafts = new Map();
+  const storage = {
+    list: async () => [...drafts.values()],
+    save: async (b) => drafts.set(b.id, structuredClone(b)),
+    remove: async (id) => drafts.delete(id),
+  };
+  const mount = () =>
+    render(
+      React.createElement(Review, {
+        db,
+        org: "org",
+        workspace: "BeyondBrands",
+        storage,
+      }),
+    );
+  mount();
+  const start = async () => {
+    await waitFor(() =>
+      assert.ok(!screen.getByText("Start ListCleaner").disabled),
+    );
+    fireEvent.click(screen.getByText("Start ListCleaner"));
+  };
+  const move = async (n) => {
+    const button = await screen.findByText("Move to Listmaker (" + n + ")");
+    await waitFor(() => assert.ok(!button.disabled));
+    fireEvent.click(button);
+  };
   fireEvent.change(screen.getByLabelText("Choose workbook"), {
     target: {
       files: [
@@ -47,19 +71,23 @@ test("Requires workspace assignment and fresh approval after edits", async () =>
       ],
     },
   });
-  fireEvent.click(screen.getByText("Start ListCleaner"));
+  await start();
   const box = await screen.findByLabelText("Approve record");
   assert.ok(box.disabled);
   fireEvent.click(screen.getByText("Assign to BeyondBrands"));
   fireEvent.click(box);
-  assert.ok(box.checked);
+  fireEvent.click(screen.getByText("Ready (1)"));
   fireEvent.change(screen.getByLabelText("first name"), {
     target: { value: "Janet" },
   });
-  assert.ok(!box.checked);
+  fireEvent.click(screen.getByRole("button", { name: "Needs review (1)" }));
   assert.equal(call, undefined);
-  fireEvent.click(box);
-  fireEvent.click(screen.getByText("Import approved (1)"));
+  fireEvent.click(screen.getByLabelText("Approve record"));
+  globalThis.confirm = () => false;
+  await move(1);
+  assert.equal(call, undefined);
+  globalThis.confirm = () => true;
+  await move(1);
   await screen.findByText(/1 imported/);
   assert.equal(call.fn, "import_listcleaner");
   assert.equal(call.args.p_rows[0].first_name, "Janet");
@@ -77,10 +105,15 @@ test("Requires workspace assignment and fresh approval after edits", async () =>
       ],
     },
   });
-  fireEvent.click(screen.getByText("Start ListCleaner"));
+  await start();
   await screen.findByText(/need your attention/);
-  assert.equal(call.args.p_rows.length, 1);
-  assert.equal(call.args.p_rows[0].first_name, "Alice");
+  assert.equal(call, undefined);
+  assert.ok(screen.getByText("Move to Listmaker (1)").disabled);
+  cleanup();
+  mount();
+  await screen.findByText(/need your attention/);
+  assert.equal(drafts.size, 2);
+  assert.equal(call, undefined);
   assert.equal(screen.queryByText(/Alice Jones/), null);
   assert.equal(screen.getAllByLabelText("Approve record").length, 1);
   fireEvent.change(screen.getByLabelText("Choose workbook"), {
@@ -96,8 +129,11 @@ test("Requires workspace assignment and fresh approval after edits", async () =>
       ],
     },
   });
-  fireEvent.click(screen.getByText("Start ListCleaner"));
-  await screen.findByText(/All done/);
+  await start();
+  await screen.findByText(/Review complete/);
+  assert.equal(call, undefined);
+  assert.equal(drafts.size, 3);
+  await move(2);
   assert.equal(screen.queryByLabelText(/Match decision/), null);
   assert.equal(call.args.p_rows.length, 2);
   assert.ok(
@@ -106,4 +142,14 @@ test("Requires workspace assignment and fresh approval after edits", async () =>
   assert.equal(call.args.p_rows[1].separate, true);
   assert.equal(call.args.p_rows[1].email, "team@example.org");
   cleanup();
+});
+test("Linked rows stay in the same transfer transaction across chunk boundaries", async () => {
+  const { releaseGroups } = await import("../src/parking.js");
+  const rows = Array.from({ length: 1201 }, (_, i) => ({ id: String(i) }));
+  rows[1200].link = "0";
+  const groups = releaseGroups(rows);
+  assert.equal(groups.flat().length, 1201);
+  assert.ok(groups[0].includes(rows[1200]));
+  assert.ok(groups.every((chunk) => chunk.length <= 1000));
+  assert.throws(() => releaseGroups([{ id: "1", link: "missing" }]));
 });
