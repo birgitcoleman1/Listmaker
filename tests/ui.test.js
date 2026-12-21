@@ -49,3 +49,34 @@ test('Team creates a workspace admin invitation and provides a draft',async()=>{
  await screen.findByText('No pending invitations.');
  assert.equal(payload.p_cancel,'invite');
 });
+
+test("Only workspace admins see Feature Requests and can file, group, deploy and delete", async()=>{
+ const db=memoryDb({organizations:[{id:"org",name:"Workspace"}],organization_members:[{organization_id:"org",user_id:"u",role:"admin"}]})
+ db.auth={getSession:async()=>({data:{session:{user:{id:'u',email:'admin@example.org'}}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}
+ const confirm=window.confirm
+ window.confirm=()=>true
+ try{
+ render(React.createElement(App,{client:db}))
+ fireEvent.click(await screen.findByText("Feature Requests"))
+ await screen.findByText(/No requests yet/)
+ for(const label of ["First request","Second request"]){
+ fireEvent.change(screen.getByLabelText('Headline'),{target:{value:label}})
+ fireEvent.change(screen.getByLabelText("Short description"),{target:{value:"A useful feature"}})
+ fireEvent.change(screen.getByLabelText("Release bundle (optional)"),{target:{value:"Autumn"}})
+ fireEvent.click(screen.getByText("Add request"))
+ await screen.findByText(label)
+ }
+ fireEvent.change(screen.getAllByLabelText("Status")[0],{target:{value:"Working on"}})
+ await screen.findByText("Working on (1)")
+ fireEvent.change(screen.getByLabelText("Filter by bundle"),{target:{value:"Autumn"}})
+ fireEvent.change(screen.getByLabelText("Update entire bundle"),{target:{value:"Deployed"}})
+ await screen.findByText("Deployed (2)")
+ fireEvent.click(screen.getAllByText("Delete")[0])
+ await screen.findByText("Deployed (1)")
+ cleanup()
+ db.tables.organization_members[0].role="member"
+ render(React.createElement(App,{client:db,pageFromRoute:"Feature Requests"}))
+ await screen.findByText("Workspace admins only.")
+ assert.equal(screen.queryByLabelText('Headline'),null)
+ }finally{window.confirm=confirm}
+})
