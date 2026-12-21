@@ -27,3 +27,25 @@ test('Inbox controls invoke server sync, real folder creation, move and archive 
 test('incoming, outgoing and workflow messages each appear once in chronological contact timeline',()=>{
  const base={created_at:'2026-11-07T10:00:00Z',body:'<img src=x onerror=alert(1)>',status:'sent'};const messages=[{...base,id:'in',direction:'inbound',subject:'Received',status:'received'},{...base,id:'out',direction:'outbound',subject:'Sent'},{...base,id:'wf',direction:'outbound',subject:'Workflow',workflow_id:'w'}];render(React.createElement(ContactTimeline,{messages,activities:[{id:'a',kind:'workflow_email',description:'duplicate workflow activity',created_at:base.created_at}],onWorkflow(){}}));assert.equal(document.querySelectorAll('.email-message').length,3);assert.equal(document.querySelectorAll('img,script').length,0);assert.equal(screen.queryByText('duplicate workflow activity'),null);assert.ok(screen.getByRole('button',{name:'View workflow'}));
 });
+
+test('Team creates a workspace admin invitation and provides a draft',async()=>{
+ const db=memoryDb({organizations:[{id:'org',name:'Studio'}]});
+ let payload;
+ db.auth={getSession:async()=>({data:{session:{user:{id:"u",email:"owner@example.com"},access_token:"test"}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})};
+ db.rpcHandlers.manage_workspace_invites=args=>{
+  payload=args;
+  return args.p_email?[{id:'invite',email:args.p_email,invite_role:args.p_role,expires_at:'2030-01-01'}]:[];
+ };
+ render(React.createElement(App,{client:db,pageFromRoute:'Team'}));
+ await screen.findByText('Invite someone to Studio');
+ await screen.findByText('No pending invitations.');
+ fireEvent.change(screen.getByLabelText('Email'),{target:{value:'dev@example.org'}});
+ fireEvent.change(screen.getByLabelText('Workspace role'),{target:{value:'admin'}});
+ fireEvent.click(screen.getByText('Create invitation'));
+ const link=await screen.findByText('Open email draft');
+ assert.match(decodeURIComponent(link.href),/dev@example.org/);
+ assert.deepEqual(payload,{p_org:'org',p_email:'dev@example.org',p_role:'admin'});
+ fireEvent.click(screen.getByText('Revoke'));
+ await screen.findByText('No pending invitations.');
+ assert.equal(payload.p_cancel,'invite');
+});
