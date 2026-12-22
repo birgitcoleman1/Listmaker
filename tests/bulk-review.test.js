@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+import {build} from 'esbuild';
+import React from 'react';
+import {groupTransfers} from '../src/transfer-history.js';
+test('404-row replay and preview are separate from classification approval',async()=>{
+ const {window}=new JSDOM('<body/>');
+ Object.assign(globalThis,{window,document:window.document,HTMLElement:window.HTMLElement,Node:window.Node,FormData:window.FormData});
+ const {render,screen,fireEvent,cleanup}=await import('@testing-library/react');
+ const out=new URL('../.qa/bulk.mjs',import.meta.url);
+ await build({entryPoints:['src/BatchReview.jsx'],outfile:out.pathname,platform:'node',format:'esm',bundle:true,packages:'external'});
+ const {default:Review,Replay}=await import(out.href);
+ const available=Array.from({length:404},(_,i)=>({id:String(i),first_name:'Person '+i}));
+ const [b]=groupTransfers(available.map(c=>({file:'demo',batch:'one',contact_id:c.id,type:'Contact'})));
+ let sent,replays=0;
+ const db={rpc:async(fn,args)=>{
+ assert.equal(fn,'replay_cleaner_transfer');assert.equal(args.p_expected,404);replays++;
+ return {data:{imported:0,skipped:404}};
+ },from:t=>{
+ assert.equal(t,'relationships');
+ return {select:()=>({eq:()=>({order:()=>({range:async()=>({data:[]})})})}),insert:rows=>{sent=rows;return {select:async()=>({data:rows})}}};
+ }};
+ const props={db,org:'demo',b,available};
+ render(React.createElement(Replay,props));
+ fireEvent.click(screen.getByText('Prepare safe replay (404)'));
+ assert.equal(replays,0);
+ fireEvent.click(screen.getByText('Move to Listmaker (404)'));
+ await screen.findByText(/404 already saved/);
+ assert.equal(replays,1);
+ render(React.createElement(Review,props));
+ fireEvent.click(await screen.findByText('Select all 404 matches'));
+ fireEvent.change(screen.getByLabelText('Set selected to'),{target:{value:'warm'}});
+ fireEvent.click(screen.getByText('Apply to selection'));
+ fireEvent.change(screen.getByLabelText('Classification for Person 0'),{target:{value:'client'}});
+ fireEvent.click(screen.getByText('Preview 404 classifications'));
+ assert.equal(sent,undefined);
+ fireEvent.click(screen.getByText('Approve 404 classifications'));
+ await screen.findByText(/Approved 404/);
+ assert.equal(sent.length,404);
+ assert.equal(sent[0].kind,'client');
+ assert.equal(sent[0].stage,null);
+ assert.ok(sent.slice(1).every(r=>r.kind==='lead'&&r.stage==='warm'&&r.paused&&r.organization_id==='demo'));
+ cleanup();
+});

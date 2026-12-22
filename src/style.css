@@ -78,3 +78,10 @@ button,input,select,textarea{min-height:44px}button:focus-visible,input:focus-vi
 .lead-review p{font-size:14px;margin:10px 0}
 .lead-filters button{padding:10px 12px;font-size:14px}
 .workflow-actions button:disabled{cursor:not-allowed}
+
+.bulk-review,.batch-actions{margin:16px 0;padding:16px;border:1px solid #d3ded8;border-radius:12px}
+.bulk-review button,.batch-actions button{margin:4px 8px 4px 0}
+.bulk-review .form-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));align-items:end;margin:12px 0}
+.batch-list{max-height:60vh;overflow:auto;overflow-wrap:anywhere;margin:16px 0}
+.batch-list article{padding:16px 4px;border-top:1px solid #d3ded8}
+.batch-list input[type=checkbox]{width:18px;height:18px;min-height:0;vertical-align:middle}
