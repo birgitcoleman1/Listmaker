@@ -2,6 +2,7 @@ begin;
 create unique index lm_deal_org on public.deals(organization_id,id);
 
 alter table public.relationships add paused boolean not null default false,
+ add paused_at timestamptz, add held interval not null default interval '0',
  add cycle uuid not null default gen_random_uuid(), add deal_id uuid,
  add foreign key(organization_id,deal_id) references public.deals(organization_id,id),
  add check(kind='lead' or deal_id is null);
@@ -50,12 +51,20 @@ grant update on public.lifecycle_defaults,public.partners to authenticated;
 revoke insert on public.relationships from authenticated;
 grant insert(organization_id,contact_id,kind,stage,long_months,warm_months,paused) on public.relationships to authenticated;
 create view public.lead_schedule with(security_invoker=true) as
- select r.*,case when not paused and deal_id is null then stage_entered_at+make_interval(months=>case stage when 'long_term' then coalesce(r.long_months,d.long_months,6) when 'warm' then coalesce(r.warm_months,d.warm_months,3) end) end next_at
+ select r.*,case when not paused and deal_id is null then stage_entered_at+held+make_interval(months=>case stage when 'long_term' then coalesce(r.long_months,d.long_months,6) when 'warm' then coalesce(r.warm_months,d.warm_months,3) end) end next_at
  from public.relationships r left join public.lifecycle_defaults d using(organization_id) where kind='lead';
 grant select on public.lead_schedule to authenticated;
 create function public.lm_entry() returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 begin
  if new.kind<>'lead' then return new; end if;
+ if tg_op='INSERT' or new.stage<>old.stage then
+ new.held=interval '0';
+ new.paused_at=case when new.paused then now() end;
+ elsif new.paused and not old.paused then new.paused_at=now();
+ elsif old.paused and not new.paused then
+ new.held=old.held+(now()-old.paused_at);
+ new.paused_at=null;
+ end if;
  if tg_op='UPDATE' then
  if old.deal_id is not null and (new.deal_id is distinct from old.deal_id or new.stage<>old.stage) then raise exception 'Already converted'; end if;
  if new.deal_id is distinct from old.deal_id then
@@ -89,14 +98,19 @@ begin
  for l in select a.*,v.next_at from relationships a join lead_schedule v on v.id=a.id join contacts c on c.organization_id=a.organization_id and c.id=a.contact_id
  where not a.paused and a.deal_id is null and a.stage<>'dormant' and c.quarantined_at is null
  and coalesce((select kind from activities where organization_id=a.organization_id and contact_id=a.contact_id and kind in ('contact_deleted','contact_restored') order by created_at desc,id desc limit 1),'')<>'contact_deleted'
- and (v.next_at<=now() or exists(select from lifecycle_rules x where x.organization_id=a.organization_id and x.stage=a.stage and x.enabled and x.created_at<=a.stage_entered_at and a.stage_entered_at+make_interval(days=>x.delay_days)<=now() and not exists(select from lifecycle_runs where cycle=a.cycle and rule_id=x.id)))
+ and (v.next_at<=now() or exists(select from lifecycle_rules x where x.organization_id=a.organization_id and x.stage=a.stage and x.enabled and x.created_at<=a.stage_entered_at and a.stage_entered_at+a.held+make_interval(days=>x.delay_days)<=now() and not exists(select from lifecycle_runs where cycle=a.cycle and rule_id=x.id)))
  order by a.checked_at nulls first limit 100 for update of a skip locked loop
  update relationships set checked_at=now() where id=l.id;
  n=n+1;
  select exists(select from email_messages where organization_id=l.organization_id and contact_id=l.contact_id and direction='inbound' and message_at>=l.stage_entered_at) into replied;
- for r in select * from lifecycle_rules where organization_id=l.organization_id and stage=l.stage and enabled and created_at<=l.stage_entered_at and l.stage_entered_at+make_interval(days=>delay_days)<=now() and not exists(select from lifecycle_runs where cycle=l.cycle and rule_id=lifecycle_rules.id) order by delay_days,created_at,id loop
+ for r in select * from lifecycle_rules where organization_id=l.organization_id and stage=l.stage and enabled and created_at<=l.stage_entered_at and l.stage_entered_at+l.held+make_interval(days=>delay_days)<=now() and not exists(select from lifecycle_runs where cycle=l.cycle and rule_id=lifecycle_rules.id) order by delay_days,created_at,id loop
  if r.condition='reply' and not replied or r.condition='no reply' and replied then continue; end if;
  if r.condition in ('task done','task open') and not exists(select from tasks where organization_id=l.organization_id and contact_id=l.contact_id and created_at>=l.stage_entered_at and (status='done')=(r.condition='task done')) then continue; end if;
+ if r.action in ('long_term','warm','hot','dormant') and exists(select from lead_stage_history where relationship_id=l.id and new_stage=r.action and created_at>now()-interval '1 day' and old_stage is not null and (select count(*) from lead_stage_history where relationship_id=l.id and created_at>now()-interval '1 day')>=5) then
+ -- Break automated loops without blocking manual corrections.
+ update relationships set paused=true where id=l.id;
+ exit;
+ end if;
  if r.action in ('task','reminder') then
  insert into tasks(organization_id,contact_id,title,due_at) values(l.organization_id,l.contact_id,r.label,now());
  elsif r.action='assign' then

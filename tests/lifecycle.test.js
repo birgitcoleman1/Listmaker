@@ -31,5 +31,18 @@ test('Lifecycle transitions, holds, assignments and conversion',async()=>{
  assert.equal(await scalar('select count(*)::int from partner_links'),2);
  await assert.rejects(db.exec("update relationships set stage='warm'"));
  await assert.rejects(db.exec("insert into partner_links(organization_id,partner_id,brand,responsibility) select o.id,p.id,'Brand','Test' from organizations o cross join partners p where o.name='Other'"));
+ await db.exec(`insert into contacts(organization_id,first_name,lead_status) select id,'Second','cleaned' from organizations where name='Example';
+ insert into workflows(organization_id,name,enabled) select id,'Qualification',true from organizations where name='Example';
+ insert into email_templates(organization_id,name,subject,body) select organization_id,'Intro','Hello','Test' from workflows;
+ insert into workflow_steps(organization_id,workflow_id,step_order,kind,template_id) select w.organization_id,w.id,1,'email',t.id from workflows w cross join email_templates t;
+ insert into lifecycle_rules(organization_id,stage,delay_days,condition,action,label,workflow_id,enabled) select organization_id,'warm',0,'always','email workflow','Intro',id,true from workflows;
+ insert into relationships(organization_id,contact_id,kind,stage,paused) select organization_id,id,'lead','warm',true from contacts where first_name='Second';
+ select lifecycle_tick();`);
+ assert.equal(await scalar('select count(*)::int from workflow_jobs'),0);
+ await db.exec("update relationships set paused=false where paused;select lifecycle_tick();select lifecycle_tick()");
+ assert.equal(await scalar('select count(*)::int from workflow_jobs'),1);
+ await db.exec("update relationships set stage='dormant' where stage='warm';select lifecycle_tick()");
+ assert.equal(await scalar('select status from workflow_jobs'),'cancelled');
+ assert.equal(await scalar('select status from workflow_enrollments'),'stopped');
  }finally{await db.close()}
 });
