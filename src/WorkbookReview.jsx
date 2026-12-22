@@ -381,24 +381,7 @@ export default function WorkbookReview({
     );
     const updates = approved.filter((r) => r.fillId),
       lost = approved.filter((r) => r.queuedLost);
-    if (
-      !confirm(
-        "Move " +
-          approved.length +
-          " ready records from " +
-          items[0].file +
-          " to " +
-          workspace +
-          "? " +
-          unresolved.length +
-          " awaiting review will stay parked. Includes " +
-          updates.length +
-          " email updates, " +
-          lost.length +
-          " Lost & Found entries, listed events and selected tasks or deals. No outreach will start.",
-      )
-    )
-      return;
+    tell("Moving " + approved.length + " records to " + workspace + "…");
     await pending.current;
     let current = items,
       processed = 0,
@@ -493,8 +476,8 @@ export default function WorkbookReview({
     <section className="panel">
       <h3>ListCleaner 2.0</h3>
       <p>
-        Clean all tabs and park the results. Nothing goes to{" "}
-        <strong>{workspace}</strong> until you confirm the transfer. Moved leads
+        Click Move to Listmaker once to send ready records to{" "}
+        <strong>{workspace}</strong>. Moved leads
         leave ListCleaner. Leads needing review stay parked.
       </p>
       <h4>Parking lot · {batches.length} batches</h4>
@@ -715,8 +698,16 @@ export default function WorkbookReview({
               </button>
             </div>
           </details>
+          <p>
+            Move all ready records from {items[0].file} to <strong>{workspace}</strong>,
+            including {approved.filter(r => r.fillId).length} email updates,{" "}
+            {approved.filter(r => r.queuedLost).length} Lost &amp; Found entries,
+            listed events and selected tasks or deals. No outreach will start.
+            {" "}{unresolved.length} records will stay parked.
+          </p>
           <div className="contact-controls">
             <button
+              type="button"
               disabled={busy || !approved.length || !!saving}
               onClick={() => run(commit)}
             >

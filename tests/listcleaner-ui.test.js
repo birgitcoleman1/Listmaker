@@ -87,9 +87,6 @@ test("Cleaning, editing and reopening batches never writes before explicit trans
   fireEvent.click(screen.getByLabelText("Approve record"));
   globalThis.confirm = () => false;
   await move(1);
-  assert.equal(call, undefined);
-  globalThis.confirm = () => true;
-  await move(1);
   await screen.findByText(/1 imported/);
   assert.equal(call.fn, "import_listcleaner");
   assert.equal(call.args.p_rows[0].first_name, "Janet");
