@@ -1,3 +1,4 @@
+import {labels,suggest,months} from './classification.js';
 import React,{useState,useEffect} from 'react';
 
 export function Replay({db,org,b}){
@@ -24,22 +25,7 @@ export function Replay({db,org,b}){
  </div>
 }
 
-const labels={long_term:'Long-term',warm:'Warm',hot:'Hot',dormant:'Dormant',client:'Client',investor:'Investor',partnership:'Partnership'};
 const options=Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>);
-function suggest(c){
- const text=[c.outreach_status,c.notes,c.partner_referrals,c.history,c.relationship,c.status].filter(Boolean).join(' ');
- for(const [key,pattern] of [
- ['client',/\b(existing client|current client|paid invoice|active customer)\b/i],
- ['investor',/\binvestor\b/i],['partnership',/\bpartnership\b/i],
- ['dormant',/\b(dormant|do not contact|unsubscribed)\b/i],
- ['hot',/\b(proposal sent|quote requested|hot lead)\b/i],
- ['warm',/\b(interested|meeting scheduled|warm lead|follow[ -]up)\b/i]
- ]){
- const hit=text.match(pattern);
- if(hit)return [key,hit[0]];
- }
- return ['long_term','No clear stage in saved notes'];
-}
 function describe(rows){
  return Object.keys(labels).map(k=>[labels[k],rows.filter(x=>x.choice===k).length]).filter(x=>x[1]).map(x=>x.join(' · ')).join(' / ');
 }
@@ -72,7 +58,8 @@ export default function BatchReview({db,org,b,available,onSaved}){
  const rows=available.filter(c=>!existing.has(c.id)).map(c=>{
  const evidence=b.evidence.get(c.id)||{};
  const [choice,reason]=suggest({...c,...evidence});
- return {id:c.id,name:[c.first_name,c.last_name,c.email,evidence.company].filter(Boolean).join(' · '),notes:[evidence.history,evidence.status,evidence.relationship,c.notes].filter(Boolean).join(' · '),choice,reason,...draft[c.id]};
+ const text=[evidence.history,evidence.status,c.notes].join(' ');
+ return {long:months(text,'long'),warm:months(text,'warm'),id:c.id,name:[c.first_name,c.last_name,c.email,evidence.company].filter(Boolean).join(' · '),notes:[evidence.history,evidence.status,evidence.relationship,c.notes].filter(Boolean).join(' · '),choice,reason,...draft[c.id]};
  });
  const matches=rows.filter(r=>(!filter||filter===r.choice)&&[r.name,r.notes].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
  const chosen=rows.filter(r=>selected.has(r.id));

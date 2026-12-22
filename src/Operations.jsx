@@ -5,8 +5,11 @@ const date=d=>d?new Date(d).toLocaleDateString():'—';
 const stages=['long_term','warm','hot','dormant'];
 const choices=list=>list.map(x=><option key={x.id||x} value={x.id||x}>{x.id?name(x):x.replaceAll('_',' ')}</option>);
 const active=x=>!x.ended_at;
+const assigned=(link,lead,contact)=>link.contact_id===lead.contact_id||
+ (link.company_id&&link.company_id===contact?.company_id)||
+ (link.brand&&link.brand.trim().toLowerCase()===lead.brand?.trim().toLowerCase());
 const tables={
- Overview:'relationships lead_schedule partner_links partners tasks',
+ Overview:'relationships lead_schedule partner_links partners tasks deals',
  Partners:'partners partner_links deals',
  Leads:'partners partner_links lead_schedule tasks deals workflow_enrollments workflows lifecycle_defaults',
  Workflows:'partners workflows lifecycle_rules',
@@ -66,61 +69,90 @@ function Directory(){
 }
 function Rules(){
  const {partners,workflows,lifecycle_rules,save,add,update,busy}=useContext(Context);
- const [action,set]=useState('task');
+ const [action,set]=useState('task'),[condition,when]=useState('always'),[advanced,enable]=useState(false);
+ const {db,org}=useContext(Context);
+ useEffect(()=>{let active=true;db.from('lifecycle_rules').select('decision,task_title').eq('organization_id',org).limit(1).then(({error})=>{if(active)enable(!error)});return ()=>{active=false}},[db,org]);
  return <details className="panel"><summary>Lifecycle workflows · {lifecycle_rules.filter(r=>r.enabled).length} enabled</summary>
- <p>Rules start disabled and apply to stage entries after creation. Add separate rules for each branch. Conditions are checked every five minutes after the delay. Reply means any inbound message since entry. Exit pauses the lead. Email runs the selected workflow including all steps.</p>
+ <p>Rules start disabled and apply to stage entries after enabling. Disabling a rule stops its pending workflow. Add separate rules for each branch. Conditions are checked every five minutes after the delay. Reply means any inbound message since entry. Exit pauses the lead. Email runs the selected workflow including all steps.</p>
  <form onSubmit={submit(row=>save(()=>add('lifecycle_rules',row)))}>
  <label>On entry<select name="stage" defaultValue="warm">{choices(stages.slice(0,3))}</select></label>
  <label>Delay in days<input name="delay_days" type="number" min="0" max="3650" required defaultValue="0"/></label>
- <label>When<select name="condition">{choices(['always','reply','no reply','task done','task open'])}</select></label>
+ <label>When<select name="condition" value={condition} onChange={e=>when(e.target.value)}>{choices(['always','reply','no reply','task done','task open'])}</select></label>
+ {advanced&&condition!=='always'&&<label>Decision name (optional)<input name="decision" maxLength="120" placeholder="Warm qualification"/><small>Use the same name on alternative branches. The first condition to complete an action wins for this stage entry.</small></label>}
+ {advanced&&condition.startsWith('task')&&<label>Match task title<input name="task_title" maxLength="500" placeholder="Any task since entry"/></label>}
  <label>Action or destination<select name="action" value={action} onChange={e=>set(e.target.value)}>{choices(['task','reminder','assign','email workflow','exit',...stages])}</select></label>
  {action==='assign'&&<select required name="partner_id">{choices(partners)}</select>}
  {action==='email workflow'&&<select required name="workflow_id"><option value="">Select enabled workflow</option>{choices(workflows.filter(w=>w.enabled))}</select>}
  <input required name="label" placeholder="Rule, task or responsibility"/><button disabled={busy}>Create disabled rule</button></form>
- {lifecycle_rules.map(r=><p key={r.id}>{r.stage} + {r.delay_days} days · {r.condition} → {r.action} {workflows.find(w=>w.id===r.workflow_id)?.name} {partners.find(p=>p.id===r.partner_id)?.name} · {r.label} <button onClick={()=>save(()=>update('lifecycle_rules',r.id,{enabled:!r.enabled}))}>{r.enabled?'Disable':'Enable '+r.action}</button></p>)}</details>
+ {lifecycle_rules.map(r=><p key={r.id}>{r.stage} + {r.delay_days} days · {r.decision} {r.condition} {r.task_title} → {r.action} {workflows.find(w=>w.id===r.workflow_id)?.name} {partners.find(p=>p.id===r.partner_id)?.name} · {r.label} <button onClick={()=>save(()=>update('lifecycle_rules',r.id,{enabled:!r.enabled}))}>{r.enabled?'Disable':'Enable '+r.action}</button></p>)}</details>
 }
 export function Credentials({row,reload}){
  const ctx=useContext(Context);
- const [history,set]=useState([]);
+ const [history,set]=useState([]),[expanded,expand]=useState(false),[historyError,report]=useState('');
  if(!ctx)return null;
- const {lead_schedule,contacts,companies,workflow_enrollments,workflows,partner_links,partners,tasks,deals,db,save,update,busy}=ctx;
+ const {add,lead_schedule,contacts,companies,workflow_enrollments,workflows,partner_links,partners,tasks,deals,db,save,update,busy}=ctx;
  const l=lead_schedule.find(x=>x.id===row.id);
  if(!l)return null;
  const linked=x=>x.contact_id===l.contact_id;
  const company=companies.find(x=>x.id===contacts.find(c=>c.id===l.contact_id)?.company_id);
  const change=values=>save(async()=>{const res=await update('relationships',l.id,values);if(!res.error)await reload();return res});
- return <><p>{company?.name} · {l.deal_id?'Converted':l.paused?'Paused':'Next transition '+date(l.next_at)} {!l.deal_id&&<button disabled={busy} onClick={()=>change({paused:!l.paused})}>{l.paused?'Resume automation':'Pause automation'}</button>}</p>
- <details key={l.cycle} onToggle={async e=>{if(e.currentTarget.open){const result=await db.from('lead_stage_history').select('*').eq('relationship_id',l.id).order('created_at');set(result.data||[])}}}><summary>History, assignments, tasks and deals</summary>
+ return <><p>{company?.name} {row.brand} · {l.deal_id?'Converted':l.paused?'Paused':'Next transition '+date(l.next_at)} {!l.deal_id&&<button disabled={busy} onClick={()=>change({paused:!l.paused})}>{l.paused?'Resume automation':'Pause automation'}</button>}</p>
+ <details key={l.cycle} onToggle={async e=>{expand(e.currentTarget.open);if(e.currentTarget.open){const result=await db.from('lead_stage_history').select('*').eq('relationship_id',l.id).order('created_at');report(result.error?.message||'');set(result.data||[])}}}><summary>History, assignments, tasks and deals</summary>
+ {expanded&&<>
+ {!l.deal_id&&<>
+ {'brand' in row&&<form onSubmit={submit(v=>change({brand:v.brand.trim()||null}))}>
+ <label>Brand<input maxLength="200" name="brand" defaultValue={row.brand||''} list={'brands-'+l.id}/></label>
+ <datalist id={'brands-'+l.id}>{[...new Set(partner_links.map(x=>x.brand).filter(Boolean))].map(value=><option key={value} value={value}/>)}</datalist>
+ <button disabled={busy}>Save brand</button></form>}
+ <form onSubmit={submit(v=>save(()=>add('partner_links',{...v,contact_id:l.contact_id})))}>
+ <label>Operational partner<select name="partner_id" required><option value="">Choose partner</option>{choices(partners.filter(p=>!partner_links.some(x=>linked(x)&&active(x)&&x.partner_id===p.id)))}</select></label>
+ <input required name="responsibility" placeholder="Responsibility"/><button disabled={busy}>Assign to lead</button></form>
+ </>}
+ {historyError&&<p role="alert">{historyError}</p>}
  {history.map(h=><span key={h.id}>{date(h.created_at)} · {h.new_stage}　</span>)}
- {partner_links.filter(x=>linked(x)||x.company_id===company?.id).map(x=><p key={x.id}>{partners.find(p=>p.id===x.partner_id)?.name} · {x.responsibility} {x.ended_at&&' (ended)'}</p>)}
+ {partner_links.filter(x=>assigned(x,row,contacts.find(c=>c.id===l.contact_id))).map(x=><p key={x.id}>{partners.find(p=>p.id===x.partner_id)?.name} · {x.brand|| (x.company_id?company?.name:'Direct')} · {x.responsibility} {x.ended_at&&' (ended)'}</p>)}
  {workflow_enrollments.filter(linked).map(x=><p key={x.id}>Active · {workflows.find(w=>w.id===x.workflow_id)?.name}</p>)}
  {tasks.filter(linked).map(t=><article key={t.id}><strong>{t.title}</strong> · {t.status} · {date(t.due_at)}
  {t.lead_cycle&&<form onSubmit={submit(row=>save(()=>update('tasks',t.id,{...row,due_at:row.due_at?new Date(row.due_at+'T17:00').toISOString():null})))}>
  <input name="notes" placeholder="Opportunity evaluation" defaultValue={t.notes}/><input name="responsible_person" placeholder="Responsible person" defaultValue={t.responsible_person}/><input name="next_action" placeholder="Next action" defaultValue={t.next_action}/><input type="date" name="due_at" defaultValue={t.due_at?.slice(0,10)}/><button>Save plan</button></form>}
  {t.status!=='done'&&<button onClick={()=>save(()=>update('tasks',t.id,{status:'done'}))}>Complete</button>}</article>)}
+ {!l.deal_id&&!deals.some(linked)&&<p>To convert, first create a deal in Deals with this contact and its company.</p>}
  {deals.filter(linked).map(d=><p key={d.id}>{d.title} · {d.stage} {!l.deal_id&&<button disabled={busy} onClick={()=>change({deal_id:d.id})}>Convert to this deal</button>}</p>)}
+ </>}
  </details></>
 }
 export function useRefresh(){return useContext(Context)?.refresh}
 function Priorities(){
- const {lead_schedule,relationships,contacts,partner_links,partners,tasks,go}=useContext(Context);
+ const {lead_schedule,relationships,contacts,partner_links,partners,tasks,go,deals,companies}=useContext(Context);
  const people=new Map(contacts.map(c=>[c.id,c]));
- const leads=lead_schedule.filter(l=>!l.deal_id&&people.has(l.contact_id));
+ const byId=new Map(relationships.map(r=>[r.id,r]));
+ const all=lead_schedule.filter(l=>!l.deal_id&&people.has(l.contact_id)).map(l=>({...l,brand:byId.get(l.id)?.brand}));
+ const leads=all.filter(l=>!l.paused);
  const hot=leads.filter(l=>l.stage==='hot');
  const unclassified=contacts.filter(c=>!relationships.some(r=>r.contact_id===c.id));
+ const activeLinks=partner_links.filter(active);
+ const direct=new Set(activeLinks.map(x=>x.contact_id).filter(Boolean));
+ const managedCompanies=new Set(activeLinks.map(x=>x.company_id).filter(Boolean));
+ const brands=new Set(activeLinks.map(x=>x.brand?.trim().toLowerCase()).filter(Boolean));
+ const assignedIds=new Set(contacts.filter(c=>direct.has(c.id)||managedCompanies.has(c.company_id)).map(c=>c.id));
+ for(const l of all)if(brands.has(l.brand?.trim().toLowerCase()))assignedIds.add(l.contact_id);
+ const pending=tasks.filter(t=>t.status!=='done'&&assignedIds.has(t.contact_id));
  const groups=[
  ['Hot · needs action',hot.filter(l=>!tasks.some(t=>t.lead_cycle===l.cycle&&t.status==='done')),'Leads'],
- ['Hot · no partner',hot.filter(l=>!partner_links.some(x=>active(x)&&x.contact_id===l.contact_id)),'Partners'],
+ ['Hot · no partner',hot.filter(l=>!assignedIds.has(l.contact_id)),'Partners'],
  ['Overdue',tasks.filter(t=>t.status!=='done'&&t.due_at&&Date.parse(t.due_at)<Date.now()),'Tasks'],
  ['Transitions within 30 days',leads.filter(l=>l.next_at&&Date.parse(l.next_at)<=Date.now()+30*86400000),'Leads'],
  ['Warm · qualification',leads.filter(l=>l.stage==='warm'),'Leads'],
- ['Dormant',leads.filter(l=>l.stage==='dormant'),'Leads'],
+ ['Active deals',deals.filter(d=>!['won','lost'].includes(d.stage)),'Deals'],
+ ['Paused leads',all.filter(l=>l.paused),'Leads'],
+ ['Dormant',all.filter(l=>l.stage==='dormant'),'Leads'],
+ ['Open tasks for assigned contacts',pending,'Tasks'],
  ['Partner responsibilities',partner_links.filter(active),'Partners'],
  ['Unclassified',unclassified,'ListCleaner']];
  return <section className="panel"><h3>Relationship priorities</h3>
- <p>{['lead','client','partnership','investor'].map(k=>k+' · '+relationships.filter(x=>x.kind===k&&people.has(x.contact_id)).length).join('　')}</p>
+ <p>{['lead','client','partnership','investor'].map(k=>k+' · '+relationships.filter(x=>x.kind===k&&!x.deal_id&&people.has(x.contact_id)).length).join('　')}</p>
  {groups.map(([title,list,page])=><details key={title}><summary>{title} ({list.length})</summary>
- {list.slice(0,10).map(x=><p key={x.id}>{x.partner_id?name(partners.find(p=>p.id===x.partner_id))+' · '+x.responsibility:name(people.get(x.contact_id)||x)} {x.title} {x.next_at&&date(x.next_at)}</p>)}
+ {list.slice(0,10).map(x=><p key={x.id}>{x.partner_id?name(partners.find(p=>p.id===x.partner_id))+' · '+(x.brand||name(people.get(x.contact_id)||companies.find(c=>c.id===x.company_id)||deals.find(d=>d.id===x.deal_id)))+' · '+x.responsibility:name(people.get(x.contact_id)||x)} {x.contact_id&&x.title} {x.due_at&&date(x.due_at)} {x.next_at&&date(x.next_at)}</p>)}
  <button onClick={()=>go(page)}>Open {page}</button></details>)}</section>
 }
 function Review(){

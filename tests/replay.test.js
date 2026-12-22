@@ -15,7 +15,7 @@ test('404 imported, replayed and classified once without activating outreach',as
  alter table email_messages add message_at timestamptz;
  insert into organizations(id,name) values('${org}','Demo');
  insert into organization_members values('${org}','${uid}','member');`);
- for(const file of ['202611070001_workflow_execution','202611070002_spreadsheet_fields','202612180001_listcleaner','202612180003_listcleaner_auto_shared_email','202612220001_relationship_lifecycle','202612220002_operations','202612220003_safe_transfer_replay'])
+ for(const file of ['202611070001_workflow_execution','202611070002_spreadsheet_fields','202612180001_listcleaner','202612180003_listcleaner_auto_shared_email','202612220001_relationship_lifecycle','202612220002_operations','202612220003_safe_transfer_replay','202612220004_review_and_automation'])
  await db.exec(readFileSync('supabase/migrations/'+file+'.sql','utf8'));
  await db.exec('set role authenticated');
  const rows=Array.from({length:404},(_,i)=>({id:'row'+i,type:'Contact',first_name:'Person '+i,company:'Demo',approved:true,file:'sample.xlsx',parkingRelease:'saved',original:[i]}));
@@ -35,5 +35,17 @@ test('404 imported, replayed and classified once without activating outreach',as
  assert.equal((await db.query('select count(*)::int as n from '+table)).rows[0].n,n,table);
  await db.exec('update contacts set quarantined_at=now() where first_name=\'Person 0\';set role authenticated');
  await assert.rejects(replay(org,404),/changed/);
+ const partner=crypto.randomUUID();
+ await db.exec(`insert into partners(organization_id,id,name) values('${org}','${partner}','Review partner')`);
+ const reviewed={...rows[0],id:'next',first_name:'New',classification:{approved:true,kind:'lead',stage:'hot',long:4,warm:2,partner}};
+ const send=row=>db.query('select import_reviewed_workbook($1,$2) as r',[org,JSON.stringify([row])]);
+ await assert.rejects(send({...reviewed,classification:{...reviewed.classification,partner:crypto.randomUUID()}}),/foreign key/);
+ assert.equal((await send(reviewed)).rows[0].r.imported,1);
+ assert.equal((await send(reviewed)).rows[0].r.skipped,1);
+ assert.equal((await db.query("select count(*)::int n from relationships where paused and stage='hot' and long_months=4 and warm_months=2")).rows[0].n,1);
+ assert.equal((await db.query("select count(*)::int n from partner_links")).rows[0].n,1);
+ assert.equal((await db.query("select count(*)::int n from tasks")).rows[0].n,0);
+ await send({...reviewed,id:'next2',classification:{...reviewed.classification,approved:false}});
+ assert.equal((await db.query("select count(*)::int n from relationships")).rows[0].n,405);
  }finally{await db.close()}
 });

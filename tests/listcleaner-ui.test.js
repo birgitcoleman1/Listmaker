@@ -26,7 +26,12 @@ test("Cleaning, editing and reopening batches never writes before explicit trans
   const { default: Review } = await import(out.href);
   let call,
     fail = false;
+  let enableReview=false;
   const db = {
+    from: () => ({select:()=>({eq:()=>({
+      limit:async()=>enableReview?{data:[]}:{error:{message:'Pending migration'}},
+      order:()=>({range:async()=>({data:[]})})
+    })})}),
     rpc: async (fn, args) => {
       call = { fn, args };
       if (fail) return { error: Error("offline") };
@@ -161,6 +166,31 @@ test("Cleaning, editing and reopening batches never writes before explicit trans
   );
   assert.equal(call.args.p_rows[1].separate, true);
   assert.equal(call.args.p_rows[1].email, "team@example.org");
+  cleanup();
+  enableReview=true;
+  mount();
+  await screen.findByText(/need your attention/);
+  fireEvent.change(screen.getByLabelText("Choose workbook"), {
+    target: {files: [{name:"review.csv",arrayBuffer:async()=>new TextEncoder().encode(
+      "Company,People,Email\nExample,Review Person,review@example.org"
+    ).buffer}]}
+  });
+  await start();
+  await screen.findByText(/Review complete/);
+  fireEvent.click(screen.getByText("Ready (1)"));
+  const approval=await screen.findByLabelText(/Approve classification and selected assignment/);
+  assert.equal(approval.checked,false);
+  fireEvent.change(screen.getByLabelText("Relationship"),{target:{value:"hot"}});
+  fireEvent.click(screen.getByRole("button",{name:"Needs review (1)"}));
+  fireEvent.click(screen.getByLabelText(/Approve classification and selected assignment/));
+  assert.equal(screen.getByLabelText("Approve record").checked,false);
+  fireEvent.click(screen.getByLabelText("Approve record"));
+  await move(1);
+  await screen.findByText(/1 imported/);
+  assert.equal(call.fn,"import_reviewed_workbook");
+  assert.equal(call.args.p_rows[0].classification.stage,"hot");
+  assert.equal(call.args.p_rows[0].classification.approved,true);
+  enableReview=false;
   cleanup();
   const batch = [...drafts.values()][0];
   const parked = structuredClone(batch.items);

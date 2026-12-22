@@ -1,3 +1,4 @@
+import WorkbookClassification from './WorkbookClassification.jsx';
 import { clientId, loadGoogle, readGoogle } from "./google-sheet.js";
 import React, { useMemo, useState } from "react";
 import { readSpreadsheet } from "./import-model.js";
@@ -48,6 +49,8 @@ function issue(r, workspace) {
   if (r.type === "Event" && !r.events.trim()) return "Enter an event";
   if (r.type === "Company" && !r.company.trim()) return "Enter a company";
   if (r.type === "Contact") {
+    const d=r.classification;
+    if(d?.approved&&d.kind==='lead'&&[d.long,d.warm].some(v=>v&&(!Number.isInteger(+v)||+v<1||+v>120)))return "Use 1–120 whole months";
     if (
       !r.first_name.trim() ||
       /[+;&@,]|\band\b/i.test(r.first_name + " " + r.last_name)
@@ -78,6 +81,26 @@ export default function WorkbookReview({
   api,
   onImported,
 }) {
+  const [partners,setPartners]=useState([]),[canClassify,allow]=useState(false);
+  React.useEffect(()=>{
+    if(!db?.from)return;
+    let current=true;
+    async function read(){
+      const schema=await db.from('relationships').select('brand').eq('organization_id',org).limit(1);
+      if(schema.error)return;
+      if(current)allow(true);
+      const rows=[];
+      while(current){
+        const {data,error}=await db.from('partners').select('id,name,industry').eq('organization_id',org).order('id').range(rows.length,rows.length+499);
+        if(error)throw error;
+        rows.push(...data);
+        if(data.length<500)break;
+      }
+      if(current)setPartners(rows);
+    }
+    read().catch(e=>{if(current)tell('Partner suggestions unavailable. '+e.message)});
+    return ()=>{current=false};
+  },[db,org]);
   const [mode, setMode] = useState("file"),
     [link, setLink] = useState(""),
     [privateSheet, setPrivate] = useState(false),
@@ -282,6 +305,9 @@ export default function WorkbookReview({
   const offset = Math.min(page, Math.max(0, Math.ceil(list.length / 15) - 1));
   const visible = list.slice(offset * 15, offset * 15 + 15);
   function change(row, patch) {
+    if(row.classification?.approved&&['link','type','separate','first_name','last_name','company','email'].some(k=>k in patch)){
+      patch={...patch,classification:undefined,approved:false};
+    }
     set((old) =>
       old.map((x) =>
         x.id === row.id
@@ -397,7 +423,7 @@ export default function WorkbookReview({
     }
     try {
       for (const group of chunks) {
-        const { data, error } = await db.rpc("import_listcleaner", {
+        const { data, error } = await db.rpc(group.some(r=>r.type==="Contact"&&r.classification?.approved)?"import_reviewed_workbook":"import_listcleaner", {
           p_org: org,
           p_rows: group.map(({ matches, ...r }) => ({
             ...r,
@@ -918,6 +944,7 @@ export default function WorkbookReview({
                         )}
                       </label>
                     )}
+                    {canClassify&&r.type==="Contact"&&!r.fillId&&<WorkbookClassification row={r} {...{change,partners,companies,events}}/>}
                     {r.task && r.type === "Contact" && (
                       <label>
                         <input

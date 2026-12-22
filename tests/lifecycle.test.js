@@ -8,7 +8,7 @@ test('Lifecycle transitions, holds, assignments and conversion',async()=>{
  try{
  await seedSchema(db);
  await db.exec('alter table contacts add quarantined_at timestamptz,add lead_status text; alter table email_messages add message_at timestamptz;');
- for(const file of ['202611070001_workflow_execution','202612220001_relationship_lifecycle','202612220002_operations'])
+ for(const file of ['202611070001_workflow_execution','202612220001_relationship_lifecycle','202612220002_operations','202612220004_review_and_automation'])
  await db.exec(readFileSync('supabase/migrations/'+file+'.sql','utf8'));
  const scalar=async sql=>Object.values((await db.query(sql)).rows[0])[0];
  await db.exec(`insert into organizations(name) values('Example'),('Other');
@@ -27,8 +27,11 @@ test('Lifecycle transitions, holds, assignments and conversion',async()=>{
  await db.exec(`insert into partners(organization_id,name) select organization_id,'Owner' from contacts;
  insert into partner_links(organization_id,contact_id,partner_id,responsibility) select c.organization_id,c.id,p.id,'Review' from contacts c cross join partners p;
  insert into deals(organization_id,title,contact_id) select organization_id,'Test',id from contacts;
+ insert into partners(organization_id,name) select organization_id,'Brand partner' from contacts;
+ insert into partner_links(organization_id,partner_id,brand,responsibility) select organization_id,id,'Acme','Sales' from partners where name='Brand partner';
+ update relationships set brand='ACME';
  update relationships set deal_id=(select id from deals);`);
- assert.equal(await scalar('select count(*)::int from partner_links'),2);
+ assert.equal(await scalar('select count(*)::int from partner_links'),4);
  await assert.rejects(db.exec("update relationships set stage='warm'"));
  await assert.rejects(db.exec("insert into partner_links(organization_id,partner_id,brand,responsibility) select o.id,p.id,'Brand','Test' from organizations o cross join partners p where o.name='Other'"));
  await db.exec(`insert into contacts(organization_id,first_name,lead_status) select id,'Second','cleaned' from organizations where name='Example';
@@ -36,6 +39,8 @@ test('Lifecycle transitions, holds, assignments and conversion',async()=>{
  insert into email_templates(organization_id,name,subject,body) select organization_id,'Intro','Hello','Test' from workflows;
  insert into workflow_steps(organization_id,workflow_id,step_order,kind,template_id) select w.organization_id,w.id,1,'email',t.id from workflows w cross join email_templates t;
  insert into lifecycle_rules(organization_id,stage,delay_days,condition,action,label,workflow_id,enabled) select organization_id,'warm',0,'always','email workflow','Intro',id,true from workflows;
+ insert into lifecycle_rules(organization_id,stage,delay_days,condition,action,label,workflow_id,enabled) select organization_id,'warm',0,'always','email workflow','Also intro',id,true from workflows;
+ insert into lifecycle_rules(organization_id,stage,delay_days,condition,action,label,enabled) select organization_id,'warm',0,'always','task','Late',false from workflows;
  insert into relationships(organization_id,contact_id,kind,stage,paused) select organization_id,id,'lead','warm',true from contacts where first_name='Second';
  select lifecycle_tick();`);
  assert.equal(await scalar('select count(*)::int from workflow_jobs'),0);
@@ -44,5 +49,32 @@ test('Lifecycle transitions, holds, assignments and conversion',async()=>{
  await db.exec("update relationships set stage='dormant' where stage='warm';select lifecycle_tick()");
  assert.equal(await scalar('select status from workflow_jobs'),'cancelled');
  assert.equal(await scalar('select status from workflow_enrollments'),'stopped');
+ await db.exec(`update relationships set stage='warm' where stage='dormant';select lifecycle_tick();`);
+ assert.equal(await scalar("select count(*)::int from workflow_jobs where status='pending'"),1);
+ await db.exec("update lifecycle_rules set enabled=false where action='email workflow';update lifecycle_rules set enabled=true where label='Late';select lifecycle_tick()");
+ assert.equal(await scalar("select count(*)::int from workflow_jobs where status='pending'"),0);
+ assert.equal(await scalar("select count(*)::int from tasks where title='Late'"),0);
+ await db.exec(`insert into lifecycle_rules(organization_id,stage,delay_days,condition,action,label,enabled)
+ select organization_id,'warm',0,'reply','long_term','Redirect',true from workflows;
+ update relationships set stage='dormant' where stage='warm';
+ update relationships set stage='warm' where stage='dormant';
+ insert into email_messages(organization_id,contact_id,direction,message_at) select organization_id,id,'inbound',now() from contacts where first_name='Second';
+ select lifecycle_tick();`);
+ assert.equal(await scalar("select stage from relationships where deal_id is null"),'long_term');
+ await db.exec(`insert into lifecycle_rules(organization_id,stage,delay_days,condition,action,label,enabled)
+ select organization_id,'hot',0,'task done','reminder','Follow-up',true from workflows;
+ update relationships set stage='hot' where deal_id is null;
+ select lifecycle_tick();`);
+ assert.equal(await scalar("select count(*)::int from tasks where title='Follow-up'"),0);
+ await db.exec("update tasks set status='done' where lead_cycle in(select cycle from relationships where deal_id is null);select lifecycle_tick();select lifecycle_tick()");
+ assert.equal(await scalar("select count(*)::int from tasks where title='Follow-up'"),1);
+ await db.exec(`insert into lifecycle_rules(organization_id,stage,delay_days,condition,action,label,enabled,decision)
+ select organization_id,'long_term',0,k,'task',k,true,'Response' from workflows cross join unnest(array['reply','no reply']) k;
+ update relationships set stage='long_term' where deal_id is null;
+ select lifecycle_tick();`);
+ assert.equal(await scalar("select count(*)::int from tasks where title='no reply'"),1);
+ await db.exec(`insert into email_messages(organization_id,contact_id,direction,message_at) select organization_id,id,'inbound',now() from contacts where first_name='Second';
+ select lifecycle_tick();`);
+ assert.equal(await scalar("select count(*)::int from tasks where title='reply'"),0);
  }finally{await db.close()}
 });
