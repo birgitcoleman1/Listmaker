@@ -162,3 +162,18 @@ button,input,select,textarea{min-height:44px}button:focus-visible,input:focus-vi
  .save-contact-row button{width:100%}
  .row-review-actions{gap:8px}
 }
+
+.bug-float{position:fixed;bottom:18px;right:20px;z-index:24;box-shadow:0 3px 14px #1636271c;border:1px solid #d7e3da;background:#fff;color:#214b3b;font-size:13px;padding:8px 13px;border-radius:24px}
+button[data-report-ui]{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.bug-dialog{width:min(540px,94vw);max-height:90dvh;overflow:auto;border:none;border-radius:16px;padding:24px;color:#183e32}
+.bug-dialog::backdrop{background:#09261eb0}
+.bug-dialog img,.bug-settings img{display:block;width:100%;height:auto;margin:14px auto;border:1px solid #d2dfd4;border-radius:8px}
+.bug-settings details{padding:14px 0;border-top:1px solid #dce6dc;overflow-wrap:anywhere}
+.bug-settings summary{cursor:pointer;font-weight:600}
+.bug-settings label,.bug-dialog label{text-transform:none}
+.bug-settings label,.bug-settings button{margin:8px 0}
+.bug-settings .contact-controls{align-items:center}
+.bug-settings .contact-controls select{width:auto}
+.bug-settings p,.bug-dialog p{white-space:pre-wrap;line-height:1.45}
+.shell:has(.bug-float) main{padding-bottom:96px}
+@media(max-width:800px){.bug-float{bottom:calc(90px + env(safe-area-inset-bottom));right:12px}.bug-dialog{padding:18px}}

@@ -14,7 +14,7 @@ const groups={
  Work:['Tasks','Deals','Partners','Events','Timeline'],
  Communication:['Inbox','Workflows','Email templates','Email settings'],
  Import:['ListCleaner','Import records','Lost & Found'],
- Workspace:['Categories','Team','Feature Requests']
+ Workspace:['Settings','Categories','Team','Feature Requests']
 };
 function Icon({title}){
  return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={paths[title]}/></svg>;

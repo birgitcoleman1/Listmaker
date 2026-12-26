@@ -1,0 +1,130 @@
+import React,{createContext,useContext,useEffect,useRef,useState} from 'react';
+import {capturePage} from './report-capture.js';
+import ReviewOption from './ReviewOption.jsx';
+
+const Reports=createContext(null);
+const statusOptions=['Open','Investigating','Resolved'];
+const explain=e=>['PGRST205','42P01'].includes(e.code)?'The bug reports migration needs to be installed in Supabase.':e.message;
+export function BugProvider({children,db,org,user,page,canManage}){
+ const storageKey='listmaker:bug-report:'+user+':'+org;
+ const [prefs,set]=useState(()=>{
+  try{return JSON.parse(localStorage.getItem(storageKey))||{enabled:true,capture:false}}
+  catch{return {enabled:true,capture:false}}
+ });
+ const [notice,tell]=useState(''),[draft,start]=useState(null),[revision,bump]=useState(0);
+ function configure(patch){
+  const next={...prefs,...patch};
+  set(next);
+  try{localStorage.setItem(storageKey,JSON.stringify(next));tell('Settings saved in this browser.')}
+  catch{tell('Setting changed for this session only.')}
+ }
+ function open(){
+  if(!org||draft)return;
+  const viewport=window.innerWidth+' × '+window.innerHeight;
+  const image=prefs.capture?capturePage().catch(()=>null):null;
+  start({page,viewport,image});
+ }
+ const value={prefs,configure,notice,open,db,org,canManage,revision};
+ return <Reports.Provider value={value}>{children}
+ {draft&&<Composer draft={draft} db={db} org={org} saved={()=>bump(v=>v+1)} close={()=>start(null)}/>}
+ </Reports.Provider>;
+}
+export function ReportButton({floating=false}){
+ const ctx=useContext(Reports);
+ if(!ctx?.org||!ctx.prefs.enabled)return null;
+ return <button data-report-ui="" type="button" className={floating?'bug-float':'secondary'} onClick={ctx.open}>
+ <svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><circle cx="10" cy="10" r="8"/><path d="M10 5.5v5M10 14v.2"/></svg> Report a bug</button>;
+}
+function Composer({draft,db,org,close,saved}){
+ const dialog=useRef(null);
+ const [waiting,wait]=useState(!!draft.image),[image,attach]=useState(null),[error,fail]=useState(''),[busy,lock]=useState(false),[receipt,done]=useState('');
+ useEffect(()=>{
+  const el=dialog.current;
+  el.showModal();
+  let current=true;
+  draft.image?.then(url=>{
+   if(!current)return;
+   wait(false);attach(url);
+   if(!url)fail('Screenshot unavailable. You can still send a description.');
+  });
+  return ()=>{current=false;el.close()};
+ },[draft]);
+ async function submit(e){
+  e.preventDefault();
+  if(waiting||busy)return;
+  const description=e.currentTarget.elements.description.value.trim();
+  if(!description){fail('Describe the problem first.');return}
+  lock(true);fail('');
+  try{
+   const {data,error}=await db.from('bug_reports').insert({organization_id:org,page:draft.page,viewport:draft.viewport,description,screenshot:image}).select('id').single();
+   if(error)throw error;
+   done(data.id);saved();
+  }catch(e){fail(explain(e))}finally{lock(false)}
+ }
+ return <dialog data-report-ui="" ref={dialog} className="bug-dialog" aria-label="Report a bug" onCancel={e=>{e.preventDefault();if(!busy)close()}}>
+ {receipt?<><h3>Report saved</h3><p role="status">Reference {receipt.slice(0,8)} · Track progress in Workspace → Settings.</p><button onClick={close}>Done</button></>:
+ <form onSubmit={submit}>
+ <h3>Report a bug</h3><p>{draft.page} · {draft.viewport} · Visible to you and this workspace’s admins.</p>
+ <label>What went wrong?<textarea required autoFocus maxLength={3000} name="description" rows={4} placeholder="What did you do, and what did you expect to happen?"/></label>
+ {waiting&&<p role="status">Capturing this page…</p>}
+ {image&&<><img src={image} alt="Screenshot attached to this report"/><p>Check the preview for private contact details before submitting.</p><button type="button" className="secondary" disabled={busy} onClick={()=>attach(null)}>Remove screenshot</button></>}
+ {!draft.image&&<p>Automatic screenshots are off. Change this in Workspace → Settings.</p>}
+ {error&&<p role="alert">{error}</p>}
+ <div className="contact-controls"><button disabled={waiting||busy}>{busy?'Submitting…':'Submit report'}</button><button type="button" disabled={busy} className="secondary" onClick={close}>Cancel</button></div>
+ </form>}
+ </dialog>;
+}
+export default function BugSettings(){
+ const {prefs,configure,notice,db,org,canManage,revision}=useContext(Reports);
+ const [rows,list]=useState([]),[error,fail]=useState(''),[filter,choose]=useState(''),[refresh,reload]=useState(0);
+ useEffect(()=>{
+  let current=true;
+  async function read(){
+   const out=[];
+   for(;;){
+    const {data,error}=await db.from('bug_reports').select('id,created_at,page,viewport,status,description,has_screenshot,resolution').eq('organization_id',org).order('created_at',{ascending:false}).order('id').range(out.length,out.length+99);
+    if(error)throw error;
+    out.push(...data);
+    if(data.length<100)break;
+   }
+   if(current){list(out);fail('')}
+  }
+  read().catch(e=>{if(current)fail(explain(e))});
+  return ()=>{current=false};
+ },[db,org,revision,refresh]);
+ return <section className="panel bug-settings"><h3>Bug reporting</h3>
+ <ReviewOption title="Show Report a bug" hint="Show a report button on Listmaker pages in this browser." checked={prefs.enabled} onChange={e=>configure({enabled:e.target.checked})}/>
+ <ReviewOption title="Attach screenshots automatically" hint="Capture the visible Listmaker page when you open a report. Form text is hidden. Other visible details may appear in the preview." disabled={!prefs.enabled} checked={prefs.capture} onChange={e=>configure({capture:e.target.checked})}/>
+ {notice&&<p role="status">{notice}</p>}
+ <h3>{canManage?'Workspace bug reports':'My bug reports'}</h3>
+ <div className="contact-controls"><select aria-label="Report status" value={filter} onChange={e=>choose(e.target.value)}><option value="">All statuses</option>{statusOptions.map(s=><option key={s}>{s}</option>)}</select><button className="secondary" onClick={()=>reload(x=>x+1)}>Refresh reports</button></div>
+ {error?<p role="alert">{error}</p>:!rows.some(r=>!filter||filter===r.status)&&<p>No matching reports.</p>}
+ {rows.filter(r=>!filter||filter===r.status).map(r=><Report key={r.id} row={r} reload={()=>reload(x=>x+1)}/>)}
+ </section>;
+}
+function Report({row,reload}){
+ const {db,org,canManage}=useContext(Reports);
+ const [image,show]=useState(''),[error,fail]=useState(''),[busy,lock]=useState(false);
+ const query=()=>db.from('bug_reports');
+ async function run(q,success){
+  lock(true);fail('');
+  try{
+   const {data,error}=await q.eq('organization_id',org).eq('id',row.id).single();
+   if(error)throw error;
+   success(data);
+  }catch(e){fail(explain(e))}finally{lock(false)}
+ }
+ return <details><summary>{row.status} · {row.page} · {new Date(row.created_at).toLocaleString()} · {row.id.slice(0,8)}</summary>
+ <p>{row.description}</p><small>Window size {row.viewport}</small>
+ {row.has_screenshot&&<div><button className="secondary" disabled={busy} onClick={()=>image?show(''):run(query().select('screenshot'),data=>show(data.screenshot))}>{image?'Hide screenshot':'View screenshot'}</button>{image&&<img src={image} alt="Attached screenshot"/>}</div>}
+ {canManage?<form key={row.status+row.resolution} onSubmit={e=>{
+  e.preventDefault();
+  const {status,resolution}=e.currentTarget.elements;
+  run(query().update({status:status.value,resolution:resolution.value}).select('id'),reload);
+ }}>
+ <label>Status<select name="status" defaultValue={row.status}>{statusOptions.map(s=><option key={s}>{s}</option>)}</select></label>
+ <label>Update for the reporter<textarea name="resolution" maxLength={1500} defaultValue={row.resolution}/></label>
+ <button disabled={busy}>Save update</button></form>:row.resolution&&<p>{row.resolution}</p>}
+ {error&&<p role="alert">{error}</p>}
+ </details>;
+}
