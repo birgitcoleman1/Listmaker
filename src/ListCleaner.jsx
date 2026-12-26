@@ -5,7 +5,7 @@ const fields=Object.keys(importFields);
 const str=x=>typeof x==='string'?x:'';
 const norm=x=>str(x).trim().toLowerCase();
 function candidate(p){return {first_name:str(p.first_name),last_name:str(p.last_name),email:str(p.email),phone:str(p.phone),company:str(p.company),job_title:str(p.role),notes:str(p.notes)}}
-export default function ListCleaner({owner,workspace,companies,events,db,org,contacts=[],onImported}){
+export default function ListCleaner({renderHistory,owner,workspace,companies,events,db,org,contacts=[],onImported}){
  const [book,B]=useState([]),[sheet,S]=useState(0),[file,F]=useState(''),[items,I]=useState([]),[busy,W]=useState(false),[error,E]=useState(''),[notice,N]=useState(''),[paste,P]=useState('');
  const current=book[sheet];
  const parking=React.useRef(null);
@@ -27,7 +27,7 @@ export default function ListCleaner({owner,workspace,companies,events,db,org,con
  async function parkApproved(){W(true);E('');try{const rows=approvedRows();if(!rows.length)return;for(const d of rows){const errors=validateImportRow(d);if(errors.length)throw Error(errors.join('; '))}await parking.current.parkAI(rows,file||'Pasted notes');N('Saved in the ListCleaner parking lot.');I(old=>old.map(r=>({...r,people:r.people.map(p=>({...p,approved:false}))})))}catch(e){E(e.message)}finally{W(false)}}
  async function lost(r){W(true);E('');try{await parking.current.parkLost(r,file||'Pasted notes');update(r.id,{status:'lost',people:[]})}catch(e){E(e.message)}finally{W(false)}}
  const pending=items.filter(r=>r.status==='pending');
- return <><WorkbookReview {...{owner,parking,db,org,workspace,companies,events,contacts,onImported,api}}/><details className="panel"><summary>AI review · single sheet or pasted notes</summary><section><h3>ListCleaner — clean before importing</h3><p>Upload raw data, analyze complete rows including messy notes, review individual people, and keep uncertain records out of your CRM. Nothing is imported automatically. Review is held in this browser tab; export before leaving.</p>
+ return <><WorkbookReview {...{renderHistory,owner,parking,db,org,workspace,companies,events,contacts,onImported,api}}/><details className="panel"><summary>AI review · single sheet or pasted notes</summary><section><h3>ListCleaner — clean before importing</h3><p>Upload raw data, analyze complete rows including messy notes, review individual people, and keep uncertain records out of your CRM. Nothing is imported automatically. Review is held in this browser tab; export before leaving.</p>
  <button className="secondary" disabled={busy} onClick={async()=>{try{await api('enable_ai');N('AI enabled for this workspace')}catch(e){E(e.message)}}}>Enable AI for this workspace</button>
  <label>Excel or CSV<input type="file" accept=".xls,.xlsx,.csv" disabled={busy} onChange={e=>upload(e.target.files[0])}/></label>
  {current&&<><label>Sheet<select disabled={busy} value={sheet} onChange={e=>{const i=Number(e.target.value);S(i);prepare(book[i])}}>{book.map((s,i)=><option key={i} value={i}>{s.name}</option>)}</select></label><label>Header row<select disabled={busy} value={current.headerIndex} onChange={e=>{const s=withHeader(current,Number(e.target.value));B(old=>old.map((x,i)=>i===sheet?s:x));prepare(s)}}>{current.matrix.slice(0,20).map((r,i)=><option key={i} value={i}>{i+1}: {r.join(' · ').slice(0,100)}</option>)}</select></label></>}

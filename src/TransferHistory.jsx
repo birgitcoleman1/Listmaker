@@ -1,34 +1,36 @@
+import LeadSearch from './LeadSearch.jsx';
 import BatchReview,{Replay} from './BatchReview.jsx';
 import React,{useEffect,useState} from 'react';
 import {groupTransfers} from './transfer-history.js';
 
-export default function TransferHistory({db,org,contacts,onNavigate,onSaved}) {
-  const [batches,set]=useState([]), [error,fail]=useState('');
+export default function TransferHistory({db,org,contacts,companies,onNavigate,onSaved,parked,openParked,locked}) {
+  const [receipts,set]=useState([]),[loading,wait]=useState(true),[version,refetch]=useState(0), [error,fail]=useState('');
   useEffect(()=>{
-    let cancelled=false;
+    let cancelled=false;wait(true);
     async function load(){
       const rows=[];
       while(!cancelled){
         const {data,error}=await db.from('cleaner_records')
-          .select('fingerprint,created_at,contact_id,file:source_data->>file,batch:source_data->>parkingRelease,type:source_data->>type,history:source_data->>history,company:source_data->>company,status:source_data->>status,relationship:source_data->>relationship')
+          .select('fingerprint,created_at,contact_id,file:source_data->>file,batch:source_data->>parkingRelease,type:source_data->>type,sheet:source_data->>sheet,row:source_data->>row,first_name:source_data->>first_name,last_name:source_data->>last_name,email:source_data->>email,phone:source_data->>phone,history:source_data->>history,company:source_data->>company,status:source_data->>status,relationship:source_data->>relationship')
           .eq('organization_id',org).order('created_at',{ascending:false})
           .order('fingerprint').range(rows.length,rows.length+499);
         if(error)throw error;
         if(!data.length)break;
         rows.push(...data);
       }
-      if(!cancelled){fail('');set(groupTransfers(rows))}
+      if(!cancelled){fail('');set(rows)}
     }
-    load().catch(e=>{if(!cancelled)fail(e.message)});
+    load().catch(e=>{if(!cancelled)fail(e.message)}).finally(()=>{if(!cancelled)wait(false)});
     return ()=>{cancelled=true};
-  },[db,org,contacts]);
-  if(error)return <p role="alert">Transfer history unavailable. {error}</p>;
-  if(!batches.length)return null;
+  },[db,org,contacts,version]);
+  const batches=React.useMemo(()=>groupTransfers(receipts),[receipts]);
   const people=new Map(contacts.map(c=>[c.id,c]));
-  return <section className="panel"><h3>ListCleaner transfer history</h3>
+  return <><LeadSearch {...{db,org,contacts,companies,receipts,parked,openParked,locked,onNavigate,loading}} refresh={()=>{refetch(x=>x+1);onSaved?.().catch(e=>fail(e.message))}}/>
+  {error&&<p role="alert">Transfer history unavailable. {error}</p>}
+  {!!batches.length&&<section className="panel"><h3>ListCleaner transfer history</h3>
     <p>Transferred contacts leave the parking lot. They appear in Contacts and can be classified as Leads after review. Counts cover saved workbook rows. Email updates and Lost &amp; Found are tracked separately.</p>
     {batches.map(b=><Batch key={b.key} {...{b,people,onNavigate,db,org,onSaved}}/>)}
-  </section>;
+  </section>}</>;
 }
 
 function Batch({b,people,onNavigate,db,org,onSaved}){

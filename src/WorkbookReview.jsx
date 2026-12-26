@@ -68,8 +68,21 @@ function issue(r, workspace) {
   }
   return "";
 }
+function reviewCheck(rows,workspace){
+  const readyIds = new Set();
+  for (const r of rows) {
+    if (!r.approved || issue(r, workspace)) continue;
+    if (r.link && !r.link.startsWith("crm:") && !readyIds.has(r.link)) continue;
+    if (!r.fillId && !r.queuedLost) readyIds.add(r.id);
+  }
+  return (r) =>
+    r.fillId || r.queuedLost
+      ? !r.approved || !!issue(r, workspace)
+      : !readyIds.has(r.id);
+}
 export default function WorkbookReview({
   db,
+  renderHistory,
   owner,
   parking,
   storage,
@@ -124,6 +137,7 @@ export default function WorkbookReview({
     [saving, status] = useState("");
   const pending = React.useRef(Promise.resolve());
   function openBatch(batch) {
+    focusRow(null);
     setBatch(batch?.id || "");
     set(batch?.items || []);
     inventory(batch?.sheets || []);
@@ -256,16 +270,31 @@ export default function WorkbookReview({
   const excluded = items.filter(
     (r) => r.type === "Excluded" || r.done === "Skipped",
   ).length;
-  const readyIds = new Set();
-  for (const r of rows) {
-    if (!r.approved || issue(r, workspace)) continue;
-    if (r.link && !r.link.startsWith("crm:") && !readyIds.has(r.link)) continue;
-    if (!r.fillId && !r.queuedLost) readyIds.add(r.id);
+  const needsReview=reviewCheck(rows,workspace);
+  const parked=useMemo(()=>()=>{
+    const result=[];
+    for(const batch of batches){
+      const candidates=batch.id===batchId?rows:matchRows(batch.items.filter(r=>!r.done&&r.type!=="Excluded"),contacts,true);
+      const check=reviewCheck(candidates,workspace);
+      for(const row of candidates)result.push({batch,row,status:check(row)?"Needs review":"Ready"});
+    }
+    return result;
+  },[batches,batchId,rows,contacts,workspace]);
+  const [target,focusRow]=useState(null);
+  function openParked(batch,row){
+    if(busy||saving)return;
+    if(batch.id!==batchId)openBatch(batch);
+    select("");show("All");search("");
+    const index=batch.items.filter(r=>!r.done&&r.type!=="Excluded").findIndex(x=>x.id===row.id);
+    go(Math.floor(Math.max(index,0)/15));
+    focusRow({id:row.id});
   }
-  const needsReview = (r) =>
-    r.fillId || r.queuedLost
-      ? !r.approved || !!issue(r, workspace)
-      : !readyIds.has(r.id);
+  React.useEffect(()=>{
+    if(!target)return;
+    const record=document.getElementById("parked-search-target");
+    record?.scrollIntoView?.({block:"center"});
+    record?.focus();
+  },[target]);
   const unresolved = rows.filter(needsReview);
   const approved = rows.filter((r) => !needsReview(r));
   const filters = {
@@ -498,7 +527,8 @@ export default function WorkbookReview({
         ),
     ),
   ];
-  return (
+  return (<>
+    {renderHistory?.({parked,openParked,locked:busy||!!saving||!loaded})}
     <section className="panel">
       <h3>ListCleaner 2.0</h3>
       <p>
@@ -784,6 +814,8 @@ export default function WorkbookReview({
             return (
               <article
                 key={r.id}
+                id={target?.id===r.id?"parked-search-target":undefined}
+                tabIndex={-1}
                 className="record"
                 style={{ overflowWrap: "anywhere" }}
               >
@@ -1003,6 +1035,6 @@ export default function WorkbookReview({
           })}
         </>
       )}
-    </section>
+    </section></>
   );
 }

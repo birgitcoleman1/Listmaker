@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {searchIndex,findLeads} from '../src/lead-search.js';
+import {build} from 'esbuild';
+import {JSDOM} from 'jsdom';
+import React from 'react';
+
+const contacts=[{id:'a',first_name:'Zoë',last_name:'Jones',phone:'+1 (650) 555-1234',company_id:'co',lead_status:'cleaned'},{id:'b',first_name:'Alex'}];
+const companies=[{id:'co',name:'ABC Company'}];
+const receipts=[{fingerprint:'receipt',contact_id:'a',file:'expo.xlsx',sheet:'Visitors',row:9,email:'prior@example.org',created_at:'2026-01-01'}];
+const roles=[{id:'lead',contact_id:'a',kind:'lead',stage:'warm',paused:true,stage_entered_at:'2026-02-01'}];
+test('search handles historical email, names, company, phone, filters and separate parked rows',()=>{
+ const parked=[{row:{id:'a',first_name:'Zoë'},batch:{id:'b'},status:'Ready'}];
+ const index=searchIndex(contacts,companies,receipts,parked,roles);
+ for(const q of ['PRIOR@','6505551234','abc zoe','Warm paused','visitors','expo.xlsx'])assert.equal(findLeads(index,q,'Transferred')[0].person.id,'a');
+ assert.equal(findLeads(index,'zoe','').length,2);
+ assert.equal(findLeads(index,'zoe','Parked').length,1);
+ assert.equal(findLeads(index,'zoe','Needs review').length,0);
+ assert.equal(findLeads(index,'alex','CRM only').length,1);
+ assert.equal(findLeads(index,' ','').length,0);
+});
+test('search opens a parked row across batches and reads stage history with no writes',async()=>{
+ const {window}=new JSDOM('<body/>');
+ Object.assign(globalThis,{window,document:window.document,HTMLElement:window.HTMLElement,Node:window.Node});
+ const {render,screen,fireEvent,cleanup}=await import('@testing-library/react');
+ const out=new URL('../.qa/search.mjs',import.meta.url);
+ await build({stdin:{contents:"export {default as Workbook} from './src/WorkbookReview.jsx'; export {default as History} from './src/TransferHistory.jsx'",resolveDir:process.cwd()},platform:'node',packages:'external',format:'esm',bundle:true,outfile:out.pathname});
+ const {Workbook,History}=await import(out.href);
+ const data={relationships:roles,cleaner_records:receipts,partners:[],lead_stage_history:[{id:'log',old_stage:'long_term',new_stage:'warm',created_at:'2026-02-01'}]};
+ const db={from(table){return {select(){return this},eq(key,value){assert.equal(value,key==='relationship_id'?'lead':'org');return this},order(){return this},limit:async()=>({data:[]}),range:async start=>({data:start?[]:data[table]})}}};
+ const batches=['First','Second'].map((first_name,i)=>({id:first_name,created:i+1,sheets:['Visitors'],items:[{first_name,last_name:'Jones',file:'book.xlsx',sheet:'Visitors',id:'same',row:7,workspace:'Test',type:'Contact',email:'',company:'',original:[],events:'',notes:'',approved:false}]}));
+ let writes=0;
+ const storage={list:async()=>batches.slice(),save:async()=>writes++,remove:async()=>writes++};
+ const props={org:'org',db,contacts,companies,workspace:'Test',storage};
+ render(React.createElement(Workbook,{...props,renderHistory:state=>React.createElement(History,{...props,...state})}));
+ const input=screen.getByLabelText('Search across ListCleaner and Contacts');
+ fireEvent.change(input,{target:{value:'prior@'}});
+ fireEvent.click(await screen.findByText('Show stage history'));
+ await screen.findByText(/Long-term → Warm/);
+ fireEvent.change(input,{target:{value:'First'}});
+ fireEvent.click(await screen.findByText('Show parked row'));
+ assert.equal(screen.getByLabelText('Parked batch').value,'First');
+ assert.equal(screen.getByLabelText('Approve record').checked,false);
+ assert.equal(writes,0);
+ cleanup();
+});
