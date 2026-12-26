@@ -1003,7 +1003,7 @@ export default function WorkbookReview({
                       </label>
                     )}
                     {canClassify&&r.type==="Contact"&&!r.fillId&&<WorkbookClassification row={r} {...{change,partners,companies,events}}/>}
-                    {r.task&&r.type==="Contact"&&<ReviewOption title="Create follow-up task" hint={r.task} checked={!!r.createTask} onChange={e=>change(r,{createTask:e.target.checked})}/>}
+                    {r.task&&r.type==="Contact"&&<ReviewOption title="Assign to a shared task" hint={r.task} checked={!!r.createTask} onChange={e=>change(r,{createTask:e.target.checked})}/>}
                     {r.deal&&["Contact","Company"].includes(r.type)&&<ReviewOption title="Create deal" hint={r.deal} checked={!!r.createDeal} onChange={e=>change(r,{createDeal:e.target.checked})}/>}
                     {r.type==="Contact"&&linked&&<div className="linked-editor">
                       <strong>Existing contact · {name(linked)}</strong>

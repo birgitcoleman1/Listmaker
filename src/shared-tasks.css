@@ -1,0 +1,14 @@
+.st fieldset{border:0;padding:0;min-width:0;margin:0}
+.st .st-line{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;margin:.75rem 0}
+.st .st-line>*{margin:0;width:auto;max-width:100%}
+.st .st-line :is(label,input,select){flex:1 1 210px}
+.st .st-line label select{width:100%}
+.st-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px;margin:1.2rem 0}
+.st-grid button{display:grid;align-content:start;text-align:left;gap:.6rem;color:#20483e;background:#f1f6f3;border:1px solid #cadad1;padding:1rem;border-radius:14px;overflow-wrap:anywhere}
+.st-grid button[aria-pressed=true],.st-grid button:hover{background:#18493d;color:white}
+.st-grid strong{font-size:2rem;color:inherit}
+.st-grid span{font-size:.8rem;font-weight:400}
+.st-record{padding:.5rem 0;border-top:1px solid #dde6df;overflow-wrap:anywhere}
+.st small,.st a{display:block;margin:.6rem 0}
+.st .st-late{color:#a93416}
+.st .st-summary{margin:.25rem}

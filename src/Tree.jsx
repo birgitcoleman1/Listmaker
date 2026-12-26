@@ -357,8 +357,6 @@ function CardForm({ row, team, lanes, save, close }) {
           </fieldset>
         )}
         {field("handover", "Handover and responsibilities")}
-        {field("task", "New follow-up task")}
-        {field("due", "Task due", "datetime-local")}
         {select("decision", "Reviewed signal", signals.slice(1), "None")}
         {select(
           "clock",
@@ -398,6 +396,7 @@ export default function Tree({
   legacy,
   installed,
   onClassified,
+  taskRevision,
 }) {
   const anchor = React.useRef(null);
 
@@ -449,7 +448,7 @@ export default function Tree({
   }
   useEffect(() => {
     if (org) load().catch((e) => fail(e.message));
-  }, [org]);
+  }, [org,taskRevision]);
   async function run(fn) {
     work(true);
     fail("");
@@ -608,7 +607,7 @@ export default function Tree({
             )?.label || c.destination}
           </small>
         )}
-        {task && (
+        {!contact && task && (
           <span>
             {task.title} · {date(task.due_at)}
           </span>
