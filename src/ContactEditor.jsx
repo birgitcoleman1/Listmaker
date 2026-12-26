@@ -68,13 +68,12 @@ export default function ContactEditor({contact,companies,db,org,onDone,busy,stop
    <label>Company<select name="company_id" defaultValue={contact.company_id||''}><option value="">None</option>
     {contact.company_id&&!companies.some(c=>c.id===contact.company_id)&&<option value={contact.company_id}>Current company</option>}
     {companies.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-   <label>Legacy category<select name="category" defaultValue={contact.category||''}>{!contact.category&&<option value="">Unassigned</option>}{['A','B','C'].map(c=><option key={c}>{c}</option>)}</select></label>
   </div>
   {alert}<div className="contact-controls contact-save-actions"><button type="submit" disabled={disabled}>{pending?"Saving…":"Save changes"}</button>{cancel}</div>
  </form>;
  return <>
   {contact.deleted?<><p>Deleted contact. Restoring will not restart workflows.</p>{alert}<button disabled={disabled} onClick={()=>commit(null)}>Restore contact</button></>:<div className="contact-controls"><button disabled={disabled} onClick={()=>change('edit')}>Edit contact</button>{!embedded&&<button className="contact-delete" disabled={disabled} onClick={()=>change('delete')}>Delete contact</button>}</div>}
-  <p>{[contact.job_title,companies.find(c=>c.id===contact.company_id)?.name,contact.category&&'Legacy category '+contact.category].filter(Boolean).join(' · ')}</p>
+  <p>{[contact.job_title,companies.find(c=>c.id===contact.company_id)?.name].filter(Boolean).join(' · ')}</p>
   {Object.entries(fields).slice(2).map(([key,label])=>{
    const value=key==='additional_emails'?contact[key]?.join(', '):contact[key];
    if(key==='notes')return <RecordNotes key={key} notes={value}/>;

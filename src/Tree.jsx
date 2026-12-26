@@ -397,6 +397,7 @@ export default function Tree({
   history,
   legacy,
   installed,
+  onClassified,
 }) {
   const anchor = React.useRef(null);
 
@@ -411,7 +412,7 @@ export default function Tree({
     [tab, select] = useState(false),
     [notice, say] = useState("");
   useEffect(() => {
-    if (card || editor) anchor.current?.scrollIntoView?.({ block: "nearest" });
+    if (card || editor) anchor.current?.scrollIntoView?.({ block: "start" });
   }, [card, editor]);
   const settings = page === "Settings",
     campaign = page === "Campaigns",
@@ -456,6 +457,7 @@ export default function Tree({
     try {
       await fn();
       await load();
+      onClassified?.();
       open(null);
       edit(null);
       say("Saved");
@@ -505,6 +507,7 @@ export default function Tree({
         .toLowerCase()
         .includes(query.toLowerCase()),
   );
+  const lead = cards.find(c=>c.pipeline==="Leads");
   const save = (c) =>
     run(async () => {
       if (
@@ -725,7 +728,7 @@ export default function Tree({
               className={tab ? "secondary" : ""}
               onClick={() => select(false)}
             >
-              Relationships
+              Classification & relationships
             </button>
             <button
               type="button"
@@ -759,6 +762,24 @@ export default function Tree({
           </>
         ) : (
           <>
+            {contact && !card && !cards.some(c=>c.pipeline==="Prospects") && (
+              <form key={lead?.revision || "new"} onSubmit={e=>{
+                e.preventDefault();
+                const lane=new FormData(e.currentTarget).get("lane");
+                if(lead?.lane===lane)return say("Already saved");
+                if(lead && !lead.paused_at && !window.confirm("Move this lead and start the destination stage’s enabled rules?"))return;
+                save(lead?{id:lead.id,revision:lead.revision,lane}:{contact_id:contact.id,pipeline:"Leads",lane,clock:"pause"});
+              }}>
+                <div className="tree-bar">
+                  <label>Lead stage<select name="lane" required defaultValue={lead?.lane||""}>
+                    <option value="">Choose a stage…</option>
+                    {lanes.filter(l=>l.pipeline==="Leads"&&!l.archived).map(option)}
+                  </select></label>
+                  <button>Save lead stage</button>
+                </div>
+                {!lead&&<small>New leads start paused. Saving a stage does not send email.</small>}
+              </form>
+            )}
             {campaign && (
               <p>
                 Campaign stages are independent of the commercial pipeline.
@@ -797,7 +818,8 @@ export default function Tree({
                 <button>Create campaign</button>
               </form>
             )}
-            {(config || campaign) && active && (
+            {settings && <TreeMap lanes={lanes} editor={editor} manage={canManage} configure={edit} add={p=>edit(newStage(p,"",Math.max(0,...lanes.filter(l=>l.pipeline===p).map(l=>l.position))+10))}/>}
+            {((config && !settings) || campaign) && active && (
               <div className="tree-bar">
                 <select
                   aria-label="Pipeline"
@@ -867,11 +889,11 @@ export default function Tree({
                 >
                   {contact ? (
                     <select name="pipe" required aria-label="Add relationship">
-                      <option value="">Add relationship…</option>
+                      <option value="">Add another relationship…</option>
                       {pipes
                         .filter(
                           (p) =>
-                            !["Prospects", "Deals"].includes(p) &&
+                            !["Leads", "Prospects", "Deals"].includes(p) &&
                             !cards.some(
                               (c) =>
                                 c.pipeline === p ||
@@ -904,7 +926,7 @@ export default function Tree({
                   <button>Add to board</button>
                 </form>
               )}
-            {canManage && active && !contact && (
+            {canManage && active && !contact && !settings && (
               <button
                 type="button"
                 className="secondary"
@@ -913,10 +935,10 @@ export default function Tree({
                 + Stage
               </button>
             )}
-            <div ref={anchor} />{" "}
+            <div ref={anchor} style={{scrollMarginTop:"5rem"}} />{" "}
             {editor && (
               <Editor
-                key={editor.id}
+                key={editor.pipeline+editor.id}
                 row={editor}
                 lanes={lanes}
                 versions={logs}
@@ -952,7 +974,7 @@ export default function Tree({
             )}
             {contact ? (
               <div className="tree-grid">{list.map(show)}</div>
-            ) : (
+            ) : settings ? null : (
               <div className={config ? "tree-grid" : "tree-board"}>
                 {stages.map((l) => {
                   const items = list.filter((x) => x.lane === l.id);
@@ -1057,4 +1079,44 @@ export function Assignments({ db, org, user, contacts, onNavigate }) {
       ))}
     </section>
   );
+}
+
+function TreeMap({lanes,editor,manage,configure,add}) {
+  const [branch,expand]=useState("Leads");
+  const live=p=>lanes.filter(l=>l.pipeline===p&&!l.archived);
+  const campaigns=[...new Set(lanes.filter(l=>l.pipeline.startsWith("Campaign · ")).map(l=>l.pipeline))];
+  const node=l=>{
+    const target=live(l.pipeline).find(x=>x.id===l.destination)?.label || l.destination;
+    const selected=editor?.pipeline===l.pipeline&&editor?.id===l.id;
+    return <button key={l.pipeline+l.id} type="button" className="tm-node" style={{'--ink':l.colour}} disabled={!manage} aria-pressed={selected} onClick={()=>configure(l)}>
+      <span><b>{l.label}</b>{manage&&<span aria-hidden="true">⚙</span>}</span>
+      <small>{l.duration?l.duration+' '+(l.duration===1?l.unit.replace(/s$/,''):l.unit):'No time limit'} · {l.mode}</small>
+      {target&&<small>{l.signal==='elapsed'?'':l.signal+' '}→ {target}{l.approval?' · approval':''}</small>}
+      {l.enabled&&<small>{l.steps.length} workflow steps</small>}
+    </button>
+  };
+  const plus=p=>manage&&<button className="tm-add" type="button" onClick={()=>add(p)}>+ Stage in {p}</button>;
+  const sales=branch==='Leads';
+  const dormant=live("Leads").find(l=>l.id==='dormant');
+  return <div className="tm">
+    <p>{manage?'Select a branch, then a stage to edit its timing, triggers and workflow.':'Select a branch to see stage timing and triggers.'}</p>
+    <div className="tm-root">Contacts</div>
+    <div className="tm-branches">
+      {['Leads','Clients','Partnerships','Investors'].map(p=><div key={p}><button type="button" aria-pressed={branch===p} onClick={()=>expand(p)}>{p}</button></div>)}
+    </div>
+    {sales?<div className="tm-path">
+      <section><h4>Leads</h4>{live('Leads').filter(l=>l.id!=='dormant').map(node)}{plus('Leads')}</section>
+      <aside><b>On hold</b>{dormant&&node(dormant)}<small>Reactivate when ready.</small></aside>
+      <section><h4>Prospects</h4>{live('Prospects').map(node)}{plus('Prospects')}</section>
+      <aside><b>Partners</b><small>Assign a Listmaker user as primary owner. Co-owners are optional.</small></aside>
+      <section><h4>Deals</h4>{live('Deals').filter(l=>!['won','lost'].includes(l.id)).map(node)}{plus('Deals')}</section>
+      <aside><b>Partners</b><small>Ownership carries over from the prospect.</small></aside>
+      <section className="tm-end">{['won','lost'].map(id=>{
+        const l=live('Deals').find(x=>x.id===id);
+        return l&&<div key={id}>{node(l)}<strong>{id==='won'?'↓ Add Client':'↓ Reassess'}</strong></div>
+      })}</section>
+    </div>:<div className="tm-single"><h4>{branch}</h4>{live(branch).map(node)}{plus(branch)}</div>}
+    {campaigns.map(p=><details key={p}><summary>{p}</summary><div className="tm-single">{live(p).map(node)}{plus(p)}</div></details>)}
+    {lanes.some(l=>l.archived)&&<details><summary>Archived stages</summary>{lanes.filter(l=>l.archived).map(node)}</details>}
+  </div>
 }

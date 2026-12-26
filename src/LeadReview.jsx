@@ -27,7 +27,7 @@ export function LeadReview({db,org,contact,onSaved}){
   <LeadBadge contact={contact}/>
   {!contact.lead_status?<p>Workflow access is locked until the lead review SQL is installed.</p>:<>
    <p>{clean?'Eligible for workflows. Editing this card resets approval and stops pending follow-ups.':'Workflows are locked until you review and approve this contact.'}</p>
-   {confirm?<><p>{clean?'Stop pending workflow steps and return this lead to Imported?':'Confirm the name, company, email and category are correct. Approval does not start a workflow.'}</p>
+   {confirm?<><p>{clean?'Stop pending workflow steps and return this lead to Imported?':'Confirm the name, company and email are correct. Approval does not start a workflow.'}</p>
     <button disabled={busy} onClick={save}>{clean?'Confirm return':'Confirm Cleaned'}</button>{' '}
     <button disabled={busy} className="secondary" onClick={()=>set(false)}>Cancel</button></>:<button className="secondary" onClick={()=>set(true)}>{clean?'Return to Imported':'Mark as Cleaned'}</button>}
   </>}
