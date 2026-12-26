@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {JSDOM} from 'jsdom';import {build} from 'esbuild';import fs from 'node:fs/promises';import {pathToFileURL} from 'node:url';import React from 'react';import {memoryDb} from './memory-db.mjs';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost'});Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,Node:dom.window.Node,MutationObserver:dom.window.MutationObserver});Object.defineProperty(globalThis,'navigator',{value:dom.window.navigator,configurable:true});window.scrollTo=()=>{};dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true};dom.window.HTMLDialogElement.prototype.close=function(){this.open=false};
-await fs.mkdir(new URL('../.qa/ui-tests/',import.meta.url),{recursive:true});const out=new URL('../.qa/ui-tests/bundle.mjs',import.meta.url);await build({stdin:{contents:"export {default as App} from './src/App.jsx';export {default as WorkspaceImport} from './src/WorkspaceImport.jsx';export {default as CaptureFlow} from './src/CaptureFlow.jsx';export {default as MailWorkspace} from './src/MailWorkspace.jsx';export {ContactTimeline,WorkflowOutbox} from './src/EmailList.jsx';",resolveDir:process.cwd(),loader:'jsx'},outfile:out.pathname,bundle:true,platform:'node',format:'esm',packages:'external',loader:{'.css':'empty'},define:{'import.meta.env':'{}'}});const {App,WorkspaceImport,CaptureFlow,MailWorkspace,ContactTimeline,WorkflowOutbox}=await import(out.href);const {render,fireEvent,screen,waitFor,cleanup}=await import('@testing-library/react');test.afterEach(cleanup);
+await fs.mkdir(new URL('../.qa/ui-tests/',import.meta.url),{recursive:true});const out=new URL('../.qa/ui-tests/bundle.mjs',import.meta.url);await build({stdin:{contents:"export {default as Tree} from './src/Tree.jsx';export {default as App} from './src/App.jsx';export {default as WorkspaceImport} from './src/WorkspaceImport.jsx';export {default as CaptureFlow} from './src/CaptureFlow.jsx';export {default as MailWorkspace} from './src/MailWorkspace.jsx';export {ContactTimeline,WorkflowOutbox} from './src/EmailList.jsx';",resolveDir:process.cwd(),loader:'jsx'},outfile:out.pathname,bundle:true,platform:'node',format:'esm',packages:'external',loader:{'.css':'empty'},define:{'import.meta.env':'{}'}});const {Tree,App,WorkspaceImport,CaptureFlow,MailWorkspace,ContactTimeline,WorkflowOutbox}=await import(out.href);const {render,fireEvent,screen,waitFor,cleanup}=await import('@testing-library/react');test.afterEach(cleanup);
 const check=async(fn)=>waitFor(fn,{timeout:3000});
 test('import screen reads an upload, permits mapping correction, validates and reports row outcomes',async()=>{
  const db=memoryDb();let payload;db.rpcHandlers.import_contacts=args=>{payload=args;return [{row:2,status:'success'},{row:3,status:'failed',error:'Invalid email address'}]};render(React.createElement(WorkspaceImport,{db,org:'org',onImported:async()=>{}}));
@@ -80,3 +80,22 @@ test("Only workspace admins see Feature Requests and can file, group, deploy and
  assert.equal(screen.queryByLabelText('Headline'),null)
  }finally{window.confirm=confirm}
 })
+test('board requires a workspace owner on promotion and exposes stage timers',async()=>{
+ const lane={organization_id:'org',pipeline:'Leads',id:'hot',label:'Hot',position:1,mode:'manual',unit:'months',steps:[]};
+ const db=memoryDb({tree_lanes:[lane,{...lane,pipeline:'Prospects',id:'qualified',label:'Qualified'}],tree_schedule:[{id:'a',organization_id:'org',contact_id:'c',pipeline:'Leads',lane:'hot',owners:[],revision:1,entered:new Date().toISOString()}]});
+ db.rpcHandlers.tree_team=()=>[{id:'u',email:'owner@example.org'}];
+ let sent;db.rpcHandlers.save_tree_card=p=>{sent=p.p_card};
+ render(React.createElement(Tree,{db,org:'org',page:'Leads',canManage:true,contacts:[{id:'c',first_name:'Maya'}]}));
+ fireEvent.click(await screen.findByText('Edit or move'));
+ fireEvent.change(screen.getByLabelText('Classification'),{target:{value:'Prospects'}});
+ const owner=screen.getByLabelText(/Primary partner/);
+ assert.equal(owner.checkValidity(),false);
+ fireEvent.change(owner,{target:{value:'u'}});
+ fireEvent.click(screen.getByText('Confirm handover'));
+ await check(()=>assert.equal(sent.pipeline,'Prospects'));
+ assert.deepEqual(sent.owners,['u']);
+ fireEvent.click(screen.getByText('Configure'));
+ assert.ok(screen.getByLabelText(/Duration/));
+ fireEvent.click(screen.getByText('+ Step'));
+ assert.ok(screen.getByLabelText('Instructions'));
+});

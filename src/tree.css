@@ -1,0 +1,99 @@
+.tree {
+  min-width: 0;
+  max-width: 100%;
+  margin: 1rem 0;
+}
+.tree fieldset {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  margin: 0;
+}
+.tree .tree-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0.8rem 0;
+}
+.tree .tree-bar > * {
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+}
+.tree-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+  gap: 0.85rem;
+}
+.tree .tree-board {
+  display: flex;
+  overflow-x: auto;
+  align-items: flex-start;
+  gap: 0.8rem;
+  scroll-snap-type: x proximity;
+}
+.tree-board > section,
+.tree-grid > section {
+  background: #f1f5f2;
+  border-radius: 12px;
+  padding: 0.8rem;
+  flex: 0 0 min(275px, 95%);
+  scroll-snap-align: start;
+  min-height: 155px;
+}
+.tree h4 {
+  margin: 0.35rem 0;
+}
+.tree article,
+.tree-editor {
+  background: white;
+  border: 1px solid #cddad1;
+  border-radius: 12px;
+  padding: 1rem;
+  display: grid;
+  gap: 0.55rem;
+  margin: 0.7rem 0;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.tree article[draggable="true"] {
+  cursor: grab;
+}
+.tree article button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tree small {
+  display: block;
+  color: #496657;
+  margin-bottom: 0.2rem;
+}
+.tree .tree-late {
+  color: #a14321;
+  font-weight: 600;
+}
+.tree label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  text-transform: none;
+}
+.tree input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  flex: none;
+  margin: 0;
+}
+.tree input[type="color"] {
+  height: 44px;
+  padding: 4px;
+}
+.tree .secondary {
+  padding: 0.55rem 0.8rem;
+}
+.tree-editor {
+  border-color: #6b937f;
+  background: #fcfdfb;
+}
