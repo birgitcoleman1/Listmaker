@@ -163,8 +163,19 @@ button,input,select,textarea{min-height:44px}button:focus-visible,input:focus-vi
  .row-review-actions{gap:8px}
 }
 
-.bug-float{position:fixed;bottom:18px;right:20px;z-index:24;box-shadow:0 3px 14px #1636271c;border:1px solid #d7e3da;background:#fff;color:#214b3b;font-size:13px;padding:8px 13px;border-radius:24px}
-button[data-report-ui]{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+button.bug-icon,.contact-dialog .contact-detail>button.bug-icon{
+ display:inline-flex;align-items:center;justify-content:center;
+ flex:0 0 auto;width:46px;height:46px;min-height:46px;margin:0;padding:0;
+ border:2px solid #fff;border-radius:50%;background:#ffcd54;color:#143f34;
+ box-shadow:0 2px 5px #12392d30,0 5px 16px #12392d20;
+}
+button.bug-icon:hover,.contact-dialog .contact-detail>button.bug-icon:hover{background:#ffdf89}
+button.bug-icon:focus-visible{outline:3px solid #143f34;outline-offset:3px}
+button.bug-float{
+ position:fixed;right:20px;bottom:86px;z-index:45;width:52px;height:52px;
+}
+.contact-dialog .contact-detail>button.bug-icon{float:right;position:sticky;top:0;z-index:2}
+.capture-header .bug-icon{margin-left:auto}
 .bug-dialog{width:min(540px,94vw);max-height:90dvh;overflow:auto;border:none;border-radius:16px;padding:24px;color:#183e32}
 .bug-dialog::backdrop{background:#09261eb0}
 .bug-dialog img,.bug-settings img{display:block;width:100%;height:auto;margin:14px auto;border:1px solid #d2dfd4;border-radius:8px}
@@ -175,5 +186,5 @@ button[data-report-ui]{display:inline-flex;align-items:center;justify-content:ce
 .bug-settings .contact-controls{align-items:center}
 .bug-settings .contact-controls select{width:auto}
 .bug-settings p,.bug-dialog p{white-space:pre-wrap;line-height:1.45}
-.shell:has(.bug-float) main{padding-bottom:96px}
-@media(max-width:800px){.bug-float{bottom:calc(90px + env(safe-area-inset-bottom));right:12px}.bug-dialog{padding:18px}}
+.shell:has(.bug-float) main{padding-bottom:150px}
+@media(max-width:800px){button.bug-float{bottom:calc(100px + env(safe-area-inset-bottom));right:12px;width:48px;height:48px}.capture-header:has(.bug-icon){gap:6px}.bug-dialog{padding:18px}}

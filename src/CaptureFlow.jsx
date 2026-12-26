@@ -1,3 +1,4 @@
+import {ReportButton} from './BugReports.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {parseCard} from './lib.js';
 import {prepareCardImage,readCard} from './card-reader.js';
@@ -39,7 +40,7 @@ export default function CaptureFlow({db,org,events,companies=[],server,onSaved,o
  function reset(){S(null);V(initial);F(null);ROT(0);TR(0);CONF(null);E('');W('');EO(false);setStep(1)}
  function keydown(e){if(e.key==='Escape')exit();if(e.key==='Tab'){const nodes=[...dialog.current.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex="0"]')].filter(n=>n.getClientRects().length);const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&(document.activeElement===first||document.activeElement===dialog.current)){e.preventDefault();last?.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus()}}}
  return <div className="capture-backdrop"><section className="capture-flow" role="dialog" aria-modal="true" aria-labelledby="capture-title" tabIndex="-1" ref={dialog} onKeyDown={keydown}>
- <header className="capture-header"><div><div className="eyebrow">MAKE A CONNECTION</div><h2 id="capture-title">{step===1?'Scan a business card':step===2?'Review your contact':'Ready to follow up'}</h2></div><button className="capture-close secondary" aria-label="Close card capture" disabled={busy} onClick={exit}>✕</button></header>
+ <header className="capture-header"><div><div className="eyebrow">MAKE A CONNECTION</div><h2 id="capture-title">{step===1?'Scan a business card':step===2?'Review your contact':'Ready to follow up'}</h2></div><ReportButton/><button className="capture-close secondary" aria-label="Close card capture" disabled={busy} onClick={exit}>✕</button></header>
  <ol className="capture-steps">{['Scan','Review','Saved'].map((name,index)=><li key={name} aria-current={step===index+1?'step':undefined} className={step>=index+1?'reached':''}><span>{step>index+1?'✓':index+1}</span>{name}</li>)}</ol>
  <div className="capture-content">{error&&<div className="error" role="alert">{error}</div>}{warning&&<p className="capture-warning" role="status">{warning}</p>}
  {busy&&status?<div className="reading-state" role="status"><CameraIcon/><h3>{status}</h3><progress max="100" value={progress}/><p>{progress?`${progress}% · `:''}Keep this screen open. Your photo is read on your device.</p><button className="secondary" onClick={cancelReading}>Cancel reading</button></div>:step===1?<>

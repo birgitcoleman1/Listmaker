@@ -32,8 +32,13 @@ export function BugProvider({children,db,org,user,page,canManage}){
 export function ReportButton({floating=false}){
  const ctx=useContext(Reports);
  if(!ctx?.org||!ctx.prefs.enabled)return null;
- return <button data-report-ui="" type="button" className={floating?'bug-float':'secondary'} onClick={ctx.open}>
- <svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><circle cx="10" cy="10" r="8"/><path d="M10 5.5v5M10 14v.2"/></svg> Report a bug</button>;
+ return <button data-report-ui="" type="button" aria-label="Report a bug" title="Report a bug"
+  className={floating?'bug-icon bug-float':'bug-icon'} onClick={ctx.open}>
+  <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+   <path d="M9 5 7 2m8 3 2-3M8 9V8a4 4 0 0 1 8 0v1M6 12a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v3a6 6 0 0 1-12 0zM12 13v8"/>
+   <path d="M6 11 3 9V7m3 7H2m5 4-4 2v1m15-10 3-2V7m-3 7h4m-5 4 4 2v1"/>
+  </svg>
+ </button>;
 }
 function Composer({draft,db,org,close,saved}){
  const dialog=useRef(null);
