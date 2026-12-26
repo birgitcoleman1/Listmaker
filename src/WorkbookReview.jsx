@@ -1,3 +1,5 @@
+import ReviewOption from './ReviewOption.jsx';
+import ContactEditor from './ContactEditor.jsx';
 import WorkbookClassification from './WorkbookClassification.jsx';
 import { clientId, loadGoogle, readGoogle } from "./google-sheet.js";
 import React, { useMemo, useState } from "react";
@@ -137,7 +139,7 @@ export default function WorkbookReview({
     [saving, status] = useState("");
   const pending = React.useRef(Promise.resolve());
   function openBatch(batch) {
-    focusRow(null);
+    focusRow(null);editRow(null);feedback(null);
     setBatch(batch?.id || "");
     set(batch?.items || []);
     inventory(batch?.sheets || []);
@@ -280,6 +282,8 @@ export default function WorkbookReview({
     }
     return result;
   },[batches,batchId,rows,contacts,workspace]);
+  const [editing,editRow]=useState(null);
+  const [result,feedback]=useState(null);
   const [target,focusRow]=useState(null);
   function openParked(batch,row){
     if(busy||saving)return;
@@ -316,7 +320,7 @@ export default function WorkbookReview({
   const list = rows.filter(
     (r) =>
       (!sheet || sheet === r.sheet) &&
-      filters[filter](r) &&
+      ((editing===r.id) || (filters[filter](r) &&
       (!query ||
         [
           r.sheet,
@@ -329,11 +333,12 @@ export default function WorkbookReview({
         ]
           .join(" ")
           .toLowerCase()
-          .includes(query.toLowerCase())),
+          .includes(query.toLowerCase())))),
   );
   const offset = Math.min(page, Math.max(0, Math.ceil(list.length / 15) - 1));
   const visible = list.slice(offset * 15, offset * 15 + 15);
   function change(row, patch) {
+    feedback(null);
     if(row.classification?.approved&&['link','type','separate','first_name','last_name','company','email'].some(k=>k in patch)){
       patch={...patch,classification:undefined,approved:false};
     }
@@ -429,7 +434,19 @@ export default function WorkbookReview({
     if (!data?.length)
       throw Error("This contact changed. Refresh before trying again.");
   }
-  async function commit() {
+  async function saveOne(row){
+    if(busy||saving||issue(row,workspace))return;
+    lock(true);tell("");feedback({id:row.id,progress:true});
+    try{
+      await commit(row);
+      feedback(null);
+    }catch(e){
+      feedback({id:row.id,error:e.message});
+      tell(e.message);
+    }finally{lock(false)}
+  }
+  async function commit(single=null) {
+    const approved=single?[{...single,approved:true}]:rows.filter(r=>!needsReview(r));
     if (!loaded || !batchId || !approved.length || saving) return;
     const chunks = releaseGroups(
       approved.filter((r) => !r.fillId && !r.queuedLost),
@@ -462,6 +479,7 @@ export default function WorkbookReview({
         if (error) throw error;
         if (data?.imported + data?.skipped !== group.length)
           throw Error("Listmaker did not confirm the full group.");
+        if(single && data.skipped)throw Error("This row was already transferred. Edit the saved contact in Find a lead. Your draft has been kept.");
         skipped += data.skipped;
         await finish(group);
       }
@@ -483,9 +501,10 @@ export default function WorkbookReview({
         await finish([r]);
       }
       tell(
-        processed - skipped + " imported · " + skipped + " already processed",
+        single?"Saved "+name(single)+" to "+workspace+".":processed - skipped + " imported · " + skipped + " already processed",
       );
     } catch (e) {
+      if(single)throw e;
       throw Error(
         "Transfer stopped after " +
           processed +
@@ -507,11 +526,10 @@ export default function WorkbookReview({
           set([]);
           inventory([]);
         }
-        go(0);
-        select("");
-        show("Needs review");
-        search("");
-        await onImported?.();
+        editRow(null);
+        if(!single){go(0);select("");show("Needs review");search("");}
+        try{await onImported?.()}catch{tell("Saved to Listmaker. Refresh to update the contact list.")}
+
       }
     }
   }
@@ -529,7 +547,7 @@ export default function WorkbookReview({
   ];
   return (<>
     {renderHistory?.({parked,openParked,locked:busy||!!saving||!loaded})}
-    <section className="panel">
+    <section className="panel workbook-panel">
       <h3>ListCleaner 2.0</h3>
       <p>
         Click Move to Listmaker once to send ready records to{" "}
@@ -622,7 +640,7 @@ export default function WorkbookReview({
             same source for repeat imports to avoid duplicates.
           </p>
           {clientId ? (
-            <label>
+            <label className="review-option">
               <input
                 type="checkbox"
                 checked={privateSheet}
@@ -668,8 +686,8 @@ export default function WorkbookReview({
       </button>
       {busy && <p>Keep this page open until the run finishes.</p>}
       {message && <p role="status">{message}</p>}
-      {!busy && !!items.length && (
-        <>
+      {!!items.length && (
+        <div inert={busy||undefined}>
           <h4>
             {unresolved.length
               ? unresolved.length + " need your attention"
@@ -811,6 +829,10 @@ export default function WorkbookReview({
           )}
           {visible.map((r) => {
             const reason = issue(r, workspace);
+            const linked=r.link?.startsWith("crm:")&&contacts.find(c=>linkId({...c,crm:true})===r.link);
+            const dependent=(r.link&&!linked)||items.some(other=>other.link===r.id&&!other.done);
+            const sameAddress=r.email&&contacts.some(c=>[c.email,...(c.additional_emails||[])].some(a=>same(a,r.email)));
+            const block=reason||(dependent?"Move linked rows together using the batch transfer.":sameAddress&&!r.fillId?"An existing contact uses this email. Open it in Find a lead or use the batch transfer for a shared address.":"");
             return (
               <article
                 key={r.id}
@@ -878,10 +900,14 @@ export default function WorkbookReview({
                         Queue email update for {name(m)}
                       </button>
                     ))}
-                <details>
-                  <summary>Review and edit</summary>
+                <details className="row-editor" onToggle={e=>{
+                  if(e.target!==e.currentTarget)return;
+                  const open=e.currentTarget.open;
+                  editRow(id=>open?r.id:id===r.id?null:id);
+                }}>
+                  <summary onClick={e=>editRow(e.currentTarget.parentElement.open?null:r.id)}>Review and edit</summary>
                   <p>{r.original.join(" | ")}</p>
-                  <fieldset disabled={busy || !!r.done}>
+                  <fieldset className="row-fields" disabled={busy || !!r.done}>
                     <label>
                       Record type
                       <select
@@ -977,30 +1003,20 @@ export default function WorkbookReview({
                       </label>
                     )}
                     {canClassify&&r.type==="Contact"&&!r.fillId&&<WorkbookClassification row={r} {...{change,partners,companies,events}}/>}
-                    {r.task && r.type === "Contact" && (
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={!!r.createTask}
-                          onChange={(e) =>
-                            change(r, { createTask: e.target.checked })
-                          }
-                        />
-                        Create follow-up task
-                      </label>
-                    )}
-                    {r.deal && ["Contact", "Company"].includes(r.type) && (
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={!!r.createDeal}
-                          onChange={(e) =>
-                            change(r, { createDeal: e.target.checked })
-                          }
-                        />
-                        Create deal
-                      </label>
-                    )}
+                    {r.task&&r.type==="Contact"&&<ReviewOption title="Create follow-up task" hint={r.task} checked={!!r.createTask} onChange={e=>change(r,{createTask:e.target.checked})}/>}
+                    {r.deal&&["Contact","Company"].includes(r.type)&&<ReviewOption title="Create deal" hint={r.deal} checked={!!r.createDeal} onChange={e=>change(r,{createDeal:e.target.checked})}/>}
+                    {r.type==="Contact"&&linked&&<div className="linked-editor">
+                      <strong>Existing contact · {name(linked)}</strong>
+                      <p>Edit the saved contact below. The workbook row stays parked for transfer.</p>
+                      <ContactEditor key={linked.id} contact={linked} companies={companies} db={db} org={org} busy={busy} embedded onDone={async msg=>{tell(msg);await onImported?.()}}/>
+                    </div>}
+                    {r.type==="Contact"&&!linked&&<div className="save-contact-row">
+                      <div><strong>{r.fillId?"Update the matched email":"Save to "+workspace}</strong>
+                      <small>{block||(r.fillId?"Only the missing email will be updated.":"Approves and transfers this contact and its selected options. Other rows stay parked.")}</small></div>
+                      <button type="button" disabled={!!saving||!!block||busy} onClick={()=>saveOne(r)}>
+                      {result?.id===r.id&&result.progress?"Saving…":r.fillId?"Save email":"Save contact"}</button>
+                    </div>}
+                    {result?.id===r.id&&result.error&&<p role="alert">{result.error}</p>}
                     {r.type === "Lost & Found" && (
                       <button
                         disabled={r.workspace !== workspace}
@@ -1013,27 +1029,15 @@ export default function WorkbookReview({
                     )}
                   </fieldset>
                 </details>
-                <button
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() => change(r, { done: "Skipped" })}
-                >
-                  Skip
-                </button>
                 {reason && <p>{reason}</p>}
-                <label>
-                  <input
-                    type="checkbox"
-                    disabled={busy || (!!reason && !r.approved)}
-                    checked={r.approved}
-                    onChange={(e) => change(r, { approved: e.target.checked })}
-                  />
-                  Approve record
-                </label>
+                <div className="row-review-actions">
+                  <ReviewOption title="Approve record" hint="Include this row in the next batch transfer." disabled={busy||!!reason&&!r.approved} checked={!!r.approved} onChange={e=>{editRow(null);change(r,{approved:e.target.checked})}}/>
+                  <button type="button" className="secondary" disabled={busy} onClick={()=>change(r,{done:"Skipped"})}>Skip</button>
+                </div>
               </article>
             );
           })}
-        </>
+        </div>
       )}
     </section></>
   );

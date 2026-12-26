@@ -110,7 +110,7 @@ export default function BatchReview({db,org,b,available,onSaved}){
  <button disabled={!chosen.length||invalid} onClick={()=>{tell('');review(chosen)}}>Preview {chosen.length} classifications</button>
  {invalid&&<p role="alert">Enter whole months from 1 to 120.</p>}
  <div className="batch-list">{matches.slice(0,limit).map(r=><article key={r.id}>
- <label><input type="checkbox" checked={selected.has(r.id)} onChange={e=>toggle([r],e.target.checked)}/> {r.name}</label>
+ <label className="review-option"><input type="checkbox" checked={selected.has(r.id)} onChange={e=>toggle([r],e.target.checked)}/> {r.name}</label>
  <small>{draft[r.id]?.choice?'Edited · original evidence':'Suggested from'} · {r.reason}</small>
  {r.notes&&<details><summary>Saved context</summary>{r.notes}</details>}
  <div className="form-grid"><select aria-label={'Classification for '+r.name} value={r.choice} onChange={e=>patch([r],{choice:e.target.value})}>{options}</select>

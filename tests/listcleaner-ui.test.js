@@ -178,11 +178,11 @@ test("Cleaning, editing and reopening batches never writes before explicit trans
   await start();
   await screen.findByText(/Review complete/);
   fireEvent.click(screen.getByText("Ready (1)"));
-  const approval=await screen.findByLabelText(/Approve classification and selected assignment/);
+  const approval=await screen.findByLabelText(/Apply classification/);
   assert.equal(approval.checked,false);
   fireEvent.change(screen.getByLabelText("Relationship"),{target:{value:"hot"}});
   fireEvent.click(screen.getByRole("button",{name:"Needs review (1)"}));
-  fireEvent.click(screen.getByLabelText(/Approve classification and selected assignment/));
+  fireEvent.click(screen.getByLabelText(/Apply classification/));
   assert.equal(screen.getByLabelText("Approve record").checked,false);
   fireEvent.click(screen.getByLabelText("Approve record"));
   await move(1);

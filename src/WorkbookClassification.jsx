@@ -1,3 +1,4 @@
+import ReviewOption from './ReviewOption.jsx';
 import React from 'react';
 import {suggest,labels,months} from './classification.js';
 
@@ -11,9 +12,9 @@ export default function WorkbookClassification({row,change,partners,companies,ev
  const isLead=k=>!['client','partnership','investor'].includes(k);
  const value=row.classification||{kind:isLead(choice)?'lead':choice,stage:isLead(choice)?choice:'long_term',long:months(text,'long'),warm:months(text,'warm'),partner:'',approved:false};
  const update=patch=>change(row,{classification:{...value,approved:false,...patch}});
- return <details>
+ return <details className="classification-options">
  <summary>{value.approved?'Classification approved':'Suggested classification'} · {labels[value.approved?(value.kind==='lead'?value.stage:value.kind):choice]}</summary>
- <p>{why}. Existing relationships keep their settings. New leads stay paused. Approve the record again after editing.</p>
+ <p>{why}. Existing relationships keep their settings. New leads stay paused. Changes need approval before batch transfer.</p>
  <label>Relationship<select value={value.kind==='lead'?value.stage:value.kind} onChange={e=>{
  const key=e.target.value;
  update(isLead(key)?{kind:'lead',stage:key}:{kind:key});
@@ -22,6 +23,6 @@ export default function WorkbookClassification({row,change,partners,companies,ev
  <label>Partner for follow-up<select value={value.partner} onChange={e=>update({partner:e.target.value})}><option value="">No assignment</option>{partners.map(p=><option value={p.id} key={p.id}>{p.name}{p.id===match?.id?' · suggested':''}</option>)}</select></label>
  {match&&<p>Suggested partner · {match.name}</p>}
  {event&&<button type="button" onClick={()=>change(row,{events:[row.events,event.name].filter(Boolean).join('; ')})}>Add event · {event.name}</button>}
- <label><input type="checkbox" checked={value.approved} onChange={e=>update({approved:e.target.checked})}/> Approve classification and selected assignment for transfer</label>
+ <ReviewOption title="Apply classification" hint={"Save "+labels[value.kind==='lead'?value.stage:value.kind]+(value.partner?' and assign '+(partners.find(p=>p.id===value.partner)?.name||'the selected partner'):' without a partner assignment')+'.'} checked={value.approved} onChange={e=>update({approved:e.target.checked})}/>
  </details>
 }

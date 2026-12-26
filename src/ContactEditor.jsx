@@ -9,7 +9,7 @@ const fields = {
  partner_referrals:'Partner referrals', scope_of_work:'Scope of work', notes:'Notes'
 };
 
-export default function ContactEditor({contact,companies,db,org,onDone,busy,stop}){
+export default function ContactEditor({contact,companies,db,org,onDone,busy,stop,embedded=false}){
  const [mode,setMode]=useState('view');
  const [pending,setPending]=useState(false);
  const [error,setError]=useState('');
@@ -27,7 +27,8 @@ export default function ContactEditor({contact,companies,db,org,onDone,busy,stop
    const result=await query.eq('organization_id',org).eq('id',contact.id).select('id').maybeSingle();
    if(result.error)throw result.error;
    if(!result.data)throw Error('Contact unavailable or you do not have permission to make this change.');
-   onDone('Contact saved.');
+   if(embedded){setPending(false);change('view')}
+   await onDone('Contact saved.');
   }catch(e){
    setError(e.code==='23505'?'Another contact already uses that email address.':e.message);
    setPending(false);
@@ -69,10 +70,10 @@ export default function ContactEditor({contact,companies,db,org,onDone,busy,stop
     {companies.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
    <label>Category<select name="category" defaultValue={contact.category||''}>{!contact.category&&<option value="">Unassigned</option>}{['A','B','C'].map(c=><option key={c}>{c}</option>)}</select></label>
   </div>
-  {alert}<div className="contact-controls"><button disabled={disabled}>Save changes</button>{cancel}</div>
+  {alert}<div className="contact-controls contact-save-actions"><button type="submit" disabled={disabled}>{pending?"Saving…":"Save changes"}</button>{cancel}</div>
  </form>;
  return <>
-  {contact.deleted?<><p>Deleted contact. Restoring will not restart workflows.</p>{alert}<button disabled={disabled} onClick={()=>commit(null)}>Restore contact</button></>:<div className="contact-controls"><button disabled={disabled} onClick={()=>change('edit')}>Edit contact</button><button className="contact-delete" disabled={disabled} onClick={()=>change('delete')}>Delete contact</button></div>}
+  {contact.deleted?<><p>Deleted contact. Restoring will not restart workflows.</p>{alert}<button disabled={disabled} onClick={()=>commit(null)}>Restore contact</button></>:<div className="contact-controls"><button disabled={disabled} onClick={()=>change('edit')}>Edit contact</button>{!embedded&&<button className="contact-delete" disabled={disabled} onClick={()=>change('delete')}>Delete contact</button>}</div>}
   <p>{[contact.job_title,companies.find(c=>c.id===contact.company_id)?.name,contact.category&&'Category '+contact.category].filter(Boolean).join(' · ')}</p>
   {Object.entries(fields).slice(2).map(([key,label])=>{
    const value=key==='additional_emails'?contact[key]?.join(', '):contact[key];
