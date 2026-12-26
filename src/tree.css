@@ -135,3 +135,20 @@
  .tm-path>aside:before{width:1rem;left:-1rem}
  .tm .tm-node{padding:.65rem}
 }
+.tree .partner-picker{min-width:0;overflow-wrap:anywhere}
+.tree .partner-picker details{background:white;border:1px solid #c7dbd1;border-radius:10px;padding:.65rem;text-align:left;color:#21483d}
+.tree .partner-picker summary{cursor:pointer;font-weight:600;font-size:.9rem}
+.tree .partner-options{max-height:15rem;overflow:auto;margin:.5rem 0}
+.tree .partner-options>div{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem;padding:.5rem 0;border-top:1px solid #e0ece5}
+.tree .partner-options label{margin:0;min-width:0;flex:1 1 9rem;cursor:pointer}
+.tree .partner-options small{margin:0;padding:.15rem .4rem;background:#e3f3eb;border-radius:.4rem}
+.tree .partner-picker a{font-size:.82rem}
+.contact-dialog:has(.contact-classification){width:min(600px,96vw)}
+.contact-dialog .contact-detail .contact-identity{color:#46605a;margin-bottom:.7rem;overflow-wrap:anywhere}
+.contact-dialog .card-extra{margin:.55rem 0;padding:.65rem .1rem;border-top:1px solid #dae5de}
+.contact-dialog .card-extra>summary{font-weight:600;color:#31534a;cursor:pointer}
+.contact-classification .contact-status{padding:1rem;background:#f3f7f4;border-radius:14px;display:grid;gap:.8rem}
+.contact-classification .contact-status label{margin:0;text-transform:none}
+.contact-status .associate-control>b{display:block;margin-bottom:.35rem;font-size:.9rem}
+.contact-status .tree-bar{margin:.2rem 0}
+.contact-classification>.tree-bar{border-bottom:1px solid #dae5de}

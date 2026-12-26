@@ -3,7 +3,8 @@ import {capturePage} from './report-capture.js';
 import ReviewOption from './ReviewOption.jsx';
 
 const Reports=createContext(null);
-const statusOptions=['Open','Investigating','Resolved'];
+const statusOptions=['New','Fixed','Ignored'];
+const displayStatus=s=>({Open:'New',Investigating:'New',Resolved:'Fixed'}[s]||s);
 const explain=e=>['PGRST205','42P01'].includes(e.code)?'The bug reports migration needs to be installed in Supabase.':e.message;
 export function BugProvider({children,db,org,user,page,canManage}){
  const storageKey='listmaker:bug-report:'+user+':'+org;
@@ -67,7 +68,7 @@ function Composer({draft,db,org,close,saved}){
   }catch(e){fail(explain(e))}finally{lock(false)}
  }
  return <dialog data-report-ui="" ref={dialog} className="bug-dialog" aria-label="Report a bug" onCancel={e=>{e.preventDefault();if(!busy)close()}}>
- {receipt?<><h3>Report saved</h3><p role="status">Reference {receipt.slice(0,8)} · Track progress in Workspace → Settings.</p><button onClick={close}>Done</button></>:
+ {receipt?<><h3>Report saved</h3><p role="status">Reference {receipt.slice(0,8)} · Track progress in Communication → Inbox → Bug reports.</p><button onClick={close}>Done</button></>:
  <form onSubmit={submit}>
  <h3>Report a bug</h3><p>{draft.page} · {draft.viewport} · Visible to you and this workspace’s admins.</p>
  <label>What went wrong?<textarea required autoFocus maxLength={3000} name="description" rows={4} placeholder="What did you do, and what did you expect to happen?"/></label>
@@ -80,7 +81,23 @@ function Composer({draft,db,org,close,saved}){
  </dialog>;
 }
 export default function BugSettings(){
- const {prefs,configure,notice,db,org,canManage,revision}=useContext(Reports);
+ const {prefs,configure,notice}=useContext(Reports);
+ return <section className="panel bug-settings"><h3>Bug reporting</h3>
+ <ReviewOption title="Show Report a bug" hint="Show a report button on Listmaker pages in this browser." checked={prefs.enabled} onChange={e=>configure({enabled:e.target.checked})}/>
+ <ReviewOption title="Attach screenshots automatically" hint="Capture the visible Listmaker page when you open a report. Form text is hidden. Other visible details may appear in the preview." disabled={!prefs.enabled} checked={prefs.capture} onChange={e=>configure({capture:e.target.checked})}/>
+ {notice&&<p role="status">{notice}</p>}
+ <a href="/lm/inbox?tab=bugs">Open bug reports in Inbox</a></section>;
+}
+export function InboxTabs({children}) {
+ const [bugs,set]=useState(()=>new URLSearchParams(window.location.search).get('tab')==='bugs');
+ const [mailOpened,keepMail]=useState(!bugs);
+ return <><div className="contact-controls">
+ <button type="button" aria-pressed={!bugs} className={bugs?'secondary':''} onClick={()=>{keepMail(true);set(false)}}>Mail</button>
+ <button type="button" aria-pressed={bugs} className={bugs?'':'secondary'} onClick={()=>set(true)}>Bug reports</button>
+ </div>{bugs&&<BugInbox/>}{mailOpened&&<div hidden={bugs}>{children}</div>}</>;
+}
+function BugInbox(){
+ const {db,org,canManage,revision}=useContext(Reports);
  const [rows,list]=useState([]),[error,fail]=useState(''),[filter,choose]=useState(''),[refresh,reload]=useState(0);
  useEffect(()=>{
   let current=true;
@@ -89,7 +106,7 @@ export default function BugSettings(){
    for(;;){
     const {data,error}=await db.from('bug_reports').select('id,created_at,page,viewport,status,description,has_screenshot,resolution').eq('organization_id',org).order('created_at',{ascending:false}).order('id').range(out.length,out.length+99);
     if(error)throw error;
-    out.push(...data);
+    out.push(...data.map(r=>({...r,original:r.status,status:displayStatus(r.status)})));
     if(data.length<100)break;
    }
    if(current){list(out);fail('')}
@@ -97,10 +114,7 @@ export default function BugSettings(){
   read().catch(e=>{if(current)fail(explain(e))});
   return ()=>{current=false};
  },[db,org,revision,refresh]);
- return <section className="panel bug-settings"><h3>Bug reporting</h3>
- <ReviewOption title="Show Report a bug" hint="Show a report button on Listmaker pages in this browser." checked={prefs.enabled} onChange={e=>configure({enabled:e.target.checked})}/>
- <ReviewOption title="Attach screenshots automatically" hint="Capture the visible Listmaker page when you open a report. Form text is hidden. Other visible details may appear in the preview." disabled={!prefs.enabled} checked={prefs.capture} onChange={e=>configure({capture:e.target.checked})}/>
- {notice&&<p role="status">{notice}</p>}
+ return <section className="panel bug-settings">
  <h3>{canManage?'Workspace bug reports':'My bug reports'}</h3>
  <div className="contact-controls"><select aria-label="Report status" value={filter} onChange={e=>choose(e.target.value)}><option value="">All statuses</option>{statusOptions.map(s=><option key={s}>{s}</option>)}</select><button className="secondary" onClick={()=>reload(x=>x+1)}>Refresh reports</button></div>
  {error?<p role="alert">{error}</p>:!rows.some(r=>!filter||filter===r.status)&&<p>No matching reports.</p>}
@@ -119,17 +133,29 @@ function Report({row,reload}){
    success(data);
   }catch(e){fail(explain(e))}finally{lock(false)}
  }
- return <details><summary>{row.status} · {row.page} · {new Date(row.created_at).toLocaleString()} · {row.id.slice(0,8)}</summary>
+ return <details><summary>{row.status} · {row.page} · {new Date(row.created_at).toLocaleString()} · {row.description.slice(0,85)} · {row.id.slice(0,8)}</summary>
  <p>{row.description}</p><small>Window size {row.viewport}</small>
  {row.has_screenshot&&<div><button className="secondary" disabled={busy} onClick={()=>image?show(''):run(query().select('screenshot'),data=>show(data.screenshot))}>{image?'Hide screenshot':'View screenshot'}</button>{image&&<img src={image} alt="Attached screenshot"/>}</div>}
  {canManage?<form key={row.status+row.resolution} onSubmit={e=>{
   e.preventDefault();
   const {status,resolution}=e.currentTarget.elements;
-  run(query().update({status:status.value,resolution:resolution.value}).select('id'),reload);
+  const legacy=['Open','Resolved','Investigating'].includes(row.original);
+  if(legacy&&status.value==='Ignored'){fail('Run the bug inbox migration to enable Ignored.');return}
+  const value=legacy?(status.value==='Fixed'?'Resolved':'Open'):status.value;
+  run(query().update({status:value,resolution:resolution.value}).select('id'),reload);
  }}>
  <label>Status<select name="status" defaultValue={row.status}>{statusOptions.map(s=><option key={s}>{s}</option>)}</select></label>
  <label>Update for the reporter<textarea name="resolution" maxLength={1500} defaultValue={row.resolution}/></label>
- <button disabled={busy}>Save update</button></form>:row.resolution&&<p>{row.resolution}</p>}
+ <div className="contact-controls"><button disabled={busy}>Save update</button>
+ <button className="contact-delete" type="button" disabled={busy} onClick={async()=>{
+  if(!window.confirm('Permanently delete this bug report and its screenshot?'))return;
+  lock(true);fail('');
+  try{
+   const {error}=await query().delete().eq('organization_id',org).eq('id',row.id).select('id').single();
+   if(error)throw error;
+   reload();
+  }catch(e){fail(explain(e))}finally{lock(false)}
+ }}>Delete</button></div></form>:row.resolution&&<p>{row.resolution}</p>}
  {error&&<p role="alert">{error}</p>}
  </details>;
 }

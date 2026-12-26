@@ -88,9 +88,9 @@ test('board requires a workspace owner on promotion and exposes stage timers',as
  render(React.createElement(Tree,{db,org:'org',page:'Leads',canManage:true,contacts:[{id:'c',first_name:'Maya'}]}));
  fireEvent.click(await screen.findByText('Edit or move'));
  fireEvent.change(screen.getByLabelText('Classification'),{target:{value:'Prospects'}});
- const owner=screen.getByLabelText(/Primary partner/);
- assert.equal(owner.checkValidity(),false);
- fireEvent.change(owner,{target:{value:'u'}});
+ const owner=screen.getByLabelText('owner@example.org');
+ assert.equal(screen.getByText('Confirm handover').disabled,true);
+ fireEvent.click(owner);
  fireEvent.click(screen.getByText('Confirm handover'));
  await check(()=>assert.equal(sent.pipeline,'Prospects'));
  assert.deepEqual(sent.owners,['u']);

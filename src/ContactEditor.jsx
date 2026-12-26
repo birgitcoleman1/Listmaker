@@ -9,7 +9,7 @@ const fields = {
  partner_referrals:'Partner referrals', scope_of_work:'Scope of work', notes:'Notes'
 };
 
-export default function ContactEditor({contact,companies,db,org,onDone,busy,stop,embedded=false}){
+export default function ContactEditor({contact,companies,db,org,onDone,busy,stop,embedded=false,compact=false}){
  const [mode,setMode]=useState('view');
  const [pending,setPending]=useState(false);
  const [error,setError]=useState('');
@@ -57,7 +57,7 @@ export default function ContactEditor({contact,companies,db,org,onDone,busy,stop
  </div>;
  if(mode==='edit')return <form onSubmit={save}>
   <div className="form-grid">
-   {Object.entries(fields).map(([name,label])=>{
+   {Object.entries(fields).filter(([name])=>!compact||!['relationship_status','outreach_status','partner_referrals'].includes(name)).map(([name,label])=>{
     const value=name==='additional_emails'?(contact[name]||[]).join(', '):contact[name]??'';
     return <label key={name}>{label}
      {['notes','scope_of_work','partner_referrals','additional_emails'].includes(name)?
@@ -72,6 +72,8 @@ export default function ContactEditor({contact,companies,db,org,onDone,busy,stop
   {alert}<div className="contact-controls contact-save-actions"><button type="submit" disabled={disabled}>{pending?"Saving…":"Save changes"}</button>{cancel}</div>
  </form>;
  return <>
+  {compact&&!contact.deleted&&<><div className="contact-identity">{[contact.job_title,companies.find(c=>c.id===contact.company_id)?.name].filter(Boolean).join(' · ')}<div>{[contact.email,contact.phone].filter(Boolean).join(' · ')}</div></div><button aria-label="Edit contact" disabled={disabled} onClick={()=>change('edit')}>Edit</button></>}
+  {compact&&!contact.deleted?<details className="card-extra"><summary>Contact details</summary>{Object.entries(fields).slice(5).map(([k,label])=>contact[k]&&<p key={k}><strong>{label}</strong> {Array.isArray(contact[k])?contact[k].join(', '):String(contact[k])}</p>)}<button className="contact-delete" disabled={disabled} onClick={()=>change('delete')}>Delete contact</button></details>:<>
   {contact.deleted?<><p>Deleted contact. Restoring will not restart workflows.</p>{alert}<button disabled={disabled} onClick={()=>commit(null)}>Restore contact</button></>:<div className="contact-controls"><button disabled={disabled} onClick={()=>change('edit')}>Edit contact</button>{!embedded&&<button className="contact-delete" disabled={disabled} onClick={()=>change('delete')}>Delete contact</button>}</div>}
   <p>{[contact.job_title,companies.find(c=>c.id===contact.company_id)?.name].filter(Boolean).join(' · ')}</p>
   {Object.entries(fields).slice(2).map(([key,label])=>{
@@ -79,5 +81,6 @@ export default function ContactEditor({contact,companies,db,org,onDone,busy,stop
    if(key==='notes')return <RecordNotes key={key} notes={value}/>;
    return value?<p key={key}><strong>{label}</strong> {value}</p>:null;
   })}
+ </>}
  </>;
 }

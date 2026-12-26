@@ -96,10 +96,10 @@ function controls(c, set) {
   );
   return { field, flag, select, patch };
 }
-function Actions({ close, label }) {
+function Actions({ close, label, disabled=false }) {
   return (
     <div className="tree-bar">
-      <button>{label}</button>
+      <button disabled={disabled}>{label}</button>
       <button type="button" className="secondary" onClick={close}>
         Cancel
       </button>
@@ -251,15 +251,54 @@ function Editor({ row, lanes, save, versions, close }) {
     </form>
   );
 }
+function PartnerPicker({team, owners, change, required, expanded=false}) {
+  const [query,search]=useState("");
+  const names=owners.map(id=>team.find(u=>u.id===id)?.email||"Former member");
+  const missing=owners.filter(id=>!team.some(u=>u.id===id));
+  return <div className="partner-picker">
+    <details open={expanded || undefined}>
+      <summary>Partners · {names.length ? names.join(", ") : "Select partners"}</summary>
+      {team.length>6 && <input type="search" aria-label="Find a partner" placeholder="Search team" value={query} onChange={e=>search(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")e.preventDefault()}}/>}
+      <div className="partner-options">
+        {team.filter(u=>(u.email||"").toLowerCase().includes(query.toLowerCase())).map(u=>
+          <div key={u.id}>
+            <label><input type="checkbox" checked={owners.includes(u.id)}
+              onChange={e=>change(e.target.checked?[...owners,u.id]:owners.filter(id=>id!==u.id))}/>{u.email}</label>
+            {owners[0]===u.id?<small>Primary</small>:owners.includes(u.id)&&
+              <button type="button" className="secondary" onClick={()=>change([u.id,...owners.filter(id=>id!==u.id)])}>Make primary</button>}
+          </div>)}
+        {missing.map(id=><button key={id} type="button" className="secondary" onClick={()=>change(owners.filter(x=>x!==id))}>Remove former member</button>)}
+      </div>
+      <small>Choose one or more Listmaker users. The first selection is the primary owner.</small>
+      <a href="/lm/team">Manage workspace members</a>
+    </details>
+    {required&&!owners.length&&<small role="status">Select at least one partner to continue.</small>}
+    {missing.length>0&&<small>Remove former members before saving.</small>}
+  </div>
+}
+
+function CardPartners({card,team,save}){
+  const [ids,set]=useState(card.owners);
+  return <div>
+    <PartnerPicker team={team} owners={ids} change={set} required={card.pipeline!=="Clients"}/>
+    {ids.join()!==card.owners.join()&&<div className="tree-bar">
+      <button type="button" disabled={(!ids.length&&card.pipeline!=="Clients")||ids.some(id=>!team.some(u=>u.id===id))} onClick={()=>save({id:card.id,revision:card.revision,owners:ids})}>Save partners</button>
+      <button type="button" className="secondary" onClick={()=>set(card.owners)}>Cancel</button>
+    </div>}
+  </div>
+}
 function CardForm({ row, team, lanes, save, close }) {
   const [c, set] = useState({
     ...row,
-    days: row.override_days ?? "",
+    ...(row.promote?{pipeline:"Prospects",lane:"qualified",decision:""}:{}),
+    days: row.promote?"":row.override_days ?? "",
     clock: "",
     extend: 0,
   });
   const { field, select, patch } = controls(c, set),
     owners = c.owners || [];
+  const required=["Prospects","Deals"].includes(c.pipeline);
+  const invalid=(required&&!owners.length)||owners.some(id=>!team.some(u=>u.id===id));
   const pipes = [
     row.pipeline,
     ...(row.pipeline === "Leads" && row.lane === "hot"
@@ -273,7 +312,7 @@ function CardForm({ row, team, lanes, save, close }) {
       className="tree-editor"
       onSubmit={(e) => {
         e.preventDefault();
-        save(c);
+        if(!invalid)save(c);
       }}
     >
       <div className="tree-grid">
@@ -313,49 +352,7 @@ function CardForm({ row, team, lanes, save, close }) {
             {field("value", "Value", "number", { min: 0, step: 0.01 })}
           </>
         )}
-        <label>
-          Primary partner
-          <select
-            required={["Prospects", "Deals"].includes(c.pipeline)}
-            value={owners[0] || ""}
-            onChange={(e) =>
-              patch({
-                owners: e.target.value
-                  ? [
-                      e.target.value,
-                      ...owners.slice(1).filter((x) => x !== e.target.value),
-                    ]
-                  : [],
-              })
-            }
-          >
-            <option value="">Unassigned</option>
-            {team.map(option)}
-          </select>
-        </label>
-        {owners.length > 0 && (
-          <fieldset>
-            <legend>Co-owners</legend>
-            {team
-              .filter((u) => u.id !== owners[0])
-              .map((u) => (
-                <label key={u.id}>
-                  <input
-                    type="checkbox"
-                    checked={owners.includes(u.id)}
-                    onChange={(e) =>
-                      patch({
-                        owners: e.target.checked
-                          ? [...owners, u.id]
-                          : owners.filter((x) => x !== u.id),
-                      })
-                    }
-                  />
-                  {u.email}
-                </label>
-              ))}
-          </fieldset>
-        )}
+        {c.pipeline!=="Leads"&&<PartnerPicker key={c.pipeline} team={team} owners={owners} change={owners=>patch({owners})} required={required} expanded={c.pipeline!==row.pipeline||required&&!owners.length}/>}
         {field("handover", "Handover and responsibilities")}
         {select("decision", "Reviewed signal", signals.slice(1), "None")}
         {select(
@@ -377,6 +374,7 @@ function CardForm({ row, team, lanes, save, close }) {
       </small>
       <Actions
         close={close}
+        disabled={invalid}
         label={c.pipeline !== row.pipeline ? "Confirm handover" : "Save card"}
       />
     </form>
@@ -573,13 +571,9 @@ export default function Tree({
             {deal.title} · {deal.currency} {deal.value}
           </b>
         )}
-        <small>
-          {c.owners
-            .map(
-              (id) => team.find((t) => t.id === id)?.email || "Former member",
-            )
-            .join(" · ") || "Unassigned"}
-        </small>
+        {!contact&&["Prospects","Clients","Deals"].includes(c.pipeline) ? (
+          card?.id!==c.id&&<CardPartners key={c.id+":"+c.revision} card={c} team={team} save={save}/>
+        ) : <small>{c.owners.map(id=>team.find(u=>u.id===id)?.email||"Former member").join(" · ")||"Unassigned"}</small>}
         <span>Entered {date(c.entered)}</span>
         <span
           className={
@@ -695,6 +689,8 @@ export default function Tree({
         >
           Edit or move
         </button>
+        {c.pipeline==="Leads"&&c.lane==="hot"&&card?.id!==c.id&&
+          <button type="button" onClick={()=>{open({...c,promote:true});edit(null)}}>Promote to Prospect</button>}
         {c.pipeline === "Deals" &&
           c.lane === "won" &&
           !cards.some(
@@ -718,7 +714,7 @@ export default function Tree({
     );
   }
   return (
-    <section className="panel tree">
+    <section className={contact?"tree contact-classification":"panel tree"}>
       <fieldset disabled={busy}>
         {contact ? (
           <div className="tree-bar">
@@ -727,7 +723,7 @@ export default function Tree({
               className={tab ? "secondary" : ""}
               onClick={() => select(false)}
             >
-              Classification & relationships
+              Status
             </button>
             <button
               type="button"
@@ -761,24 +757,20 @@ export default function Tree({
           </>
         ) : (
           <>
-            {contact && !card && !cards.some(c=>c.pipeline==="Prospects") && (
-              <form key={lead?.revision || "new"} onSubmit={e=>{
+            {contact&&<ContactStatus key={cards.map(c=>c.id+':'+c.revision).join(',')} {...{contact,cards,lanes,team,save}}/>}
+            {contact&&<details className="card-extra"><summary>Other relationships &amp; pipeline details</summary>
+              <form className="tree-bar" onSubmit={e=>{
                 e.preventDefault();
-                const lane=new FormData(e.currentTarget).get("lane");
-                if(lead?.lane===lane)return say("Already saved");
-                if(lead && !lead.paused_at && !window.confirm("Move this lead and start the destination stage’s enabled rules?"))return;
-                save(lead?{id:lead.id,revision:lead.revision,lane}:{contact_id:contact.id,pipeline:"Leads",lane,clock:"pause"});
+                const p=new FormData(e.currentTarget).get("pipe");
+                const l=lanes.find(x=>x.pipeline===p&&!x.archived);
+                if(l)save({contact_id:contact.id,pipeline:p,lane:l.id});
               }}>
-                <div className="tree-bar">
-                  <label>Lead stage<select name="lane" required defaultValue={lead?.lane||""}>
-                    <option value="">Choose a stage…</option>
-                    {lanes.filter(l=>l.pipeline==="Leads"&&!l.archived).map(option)}
-                  </select></label>
-                  <button>Save lead stage</button>
-                </div>
-                {!lead&&<small>New leads start paused. Saving a stage does not send email.</small>}
+                <select name="pipe" required aria-label="Add other relationship"><option value="">Add relationship…</option>
+                {pipes.filter(p=>!["Leads","Prospects","Clients","Deals"].includes(p)&&!cards.some(c=>c.pipeline===p)).map(option)}</select>
+                <button>Add</button>
               </form>
-            )}
+              <div className="tree-grid">{list.map(show)}</div>
+            </details>}
             {campaign && (
               <p>
                 Campaign stages are independent of the commercial pipeline.
@@ -863,9 +855,7 @@ export default function Tree({
                 )}
               </div>
             )}
-            {!config &&
-              (contact ||
-                (active && !["Prospects", "Deals"].includes(active))) && (
+            {!contact && !config && active && !["Prospects", "Deals"].includes(active) && (
                 <form
                   className="tree-bar"
                   onSubmit={(e) => {
@@ -953,7 +943,7 @@ export default function Tree({
                   {title(people.get(card.contact_id))} · {card.pipeline}
                 </h4>
                 <CardForm
-                  key={card.id + card.lane}
+                  key={card.id + card.lane + !!card.promote}
                   row={card}
                   team={team}
                   lanes={lanes}
@@ -971,9 +961,7 @@ export default function Tree({
                 review
               </p>
             )}
-            {contact ? (
-              <div className="tree-grid">{list.map(show)}</div>
-            ) : settings ? null : (
+            {contact || settings ? null : (
               <div className={config ? "tree-grid" : "tree-board"}>
                 {stages.map((l) => {
                   const items = list.filter((x) => x.lane === l.id);
@@ -1118,4 +1106,53 @@ function TreeMap({lanes,editor,manage,configure,add}) {
     {campaigns.map(p=><details key={p}><summary>{p}</summary><div className="tm-single">{live(p).map(node)}{plus(p)}</div></details>)}
     {lanes.some(l=>l.archived)&&<details><summary>Archived stages</summary>{lanes.filter(l=>l.archived).map(node)}</details>}
   </div>
+}
+
+function ContactStatus({contact,cards,lanes,team,save}){
+ const lead=cards.find(c=>c.pipeline==='Leads');
+ const prospect=cards.find(c=>c.pipeline==='Prospects');
+ const client=cards.find(c=>c.pipeline==='Clients');
+ const current=[prospect,lead,client].filter(Boolean).sort((a,b)=>Date.parse(b.entered)-Date.parse(a.entered))[0];
+ const [pipe,select]=useState(current?.pipeline||'');
+ const [lane,stage]=useState(current?.lane||'');
+ const [owners,set]=useState(current?.owners||[]);
+ const [pause,hold]=useState(current?!!current.paused_at:true);
+ const existing=cards.find(c=>c.pipeline===pipe);
+ const promoting=pipe==='Prospects'&&!prospect;
+ const origin=existing||(promoting?lead:null);
+ const associate=pipe==='Prospects'||pipe==='Clients';
+ const invalid=!pipe||!lane||(promoting&&lead?.lane!=='hot')||
+   (pipe==='Prospects'&&!owners.length)||(associate&&owners.some(id=>!team.some(u=>u.id===id)));
+ function choose(p){
+   const record=cards.find(c=>c.pipeline===p);
+   select(p);stage(record?.lane||roots[p]||'');
+   set(record?.owners||(p==='Prospects'?lead?.owners:p==='Clients'?cards.find(c=>c.pipeline==='Deals'&&c.lane==='won')?.owners:null)||[]);
+   hold(record?!!record.paused_at:p==='Leads'||(p==='Prospects'&&!!lead?.paused_at));
+ }
+ return <form className="contact-status" onSubmit={e=>{
+   e.preventDefault();
+   if(invalid)return;
+   if(!pause&&(!existing||existing.lane!==lane||existing.paused_at)&&!window.confirm('Save and start the enabled stage rules?'))return;
+   save({...(origin?{id:origin.id,revision:origin.revision}:{contact_id:contact.id}),pipeline:pipe,lane,owners,clock:pause?'pause':'resume'});
+ }}>
+ <label>Status<select value={pipe} required onChange={e=>choose(e.target.value)}>
+ <option value="" disabled>Choose status…</option>
+ <option value="Leads" disabled={!!prospect}>Lead</option>
+ <option value="Prospects" disabled={!prospect&&lead?.lane!=='hot'}>Prospect</option>
+ <option value="Clients">Client</option>
+ </select></label>
+ <label>Tree stage<select value={lane} disabled={!pipe} required onChange={e=>stage(e.target.value)}>
+ {!pipe&&<option value="">Choose status first</option>}
+ {lanes.filter(l=>l.pipeline===pipe&&!l.archived).map(option)}</select></label>
+ {associate&&<div className="associate-control"><b>Associate</b>
+ <PartnerPicker key={pipe} team={team} owners={owners} change={set} required={pipe==='Prospects'} expanded={promoting&&!owners.length}/>
+ </div>}
+ {pipe==='Leads'&&lead?.lane!=='hot'&&<small>Save the Hot stage to enable Prospect status.</small>}
+ {pipe==='Clients'&&!client&&(lead||prospect)&&<small>Adding Client keeps the existing {prospect?'prospect':'lead'} relationship.</small>}
+ {client&&(lead||prospect)&&<small>Active relationships · {prospect?'Prospect':'Lead'} and Client</small>}
+ {pipe&&<div className="tree-bar">
+ <button disabled={invalid}>{promoting?'Confirm handover':'Save'}</button>
+ <label><input type="checkbox" checked={pause} onChange={e=>hold(e.target.checked)}/>Pause automation</label>
+ </div>}
+ </form>
 }
