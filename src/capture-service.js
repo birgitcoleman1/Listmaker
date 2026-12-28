@@ -48,30 +48,16 @@ export async function saveCapturedContact(db,org,values,image) {
  return {id,warning:warning.trim(),values};
 }
 
-// Inbox drafts are reviewed manually. Return success only for a readable contact.
-export async function saveInboxContact(db,org,input){
+export async function saveInboxContact(db,org,input,draft){
  const values=normalizeContact(input)
- const fields=capturePayload(org,values)
- const email=fields.p_email?.toLowerCase()
- if(!fields.p_first_name||!email)throw Error('Enter the contact’s first name and email.')
- const company=await resolveCompany(db,org,values.company?.trim())
- const row={organization_id:org,first_name:fields.p_first_name,last_name:fields.p_last_name,
-  email,phone:fields.p_phone,job_title:fields.p_job_title,category:fields.p_category,
-  notes:fields.p_notes,source:'Inbox',company_id:company?.id||null}
- const inserted=await db.from('contacts').insert(row).select('id').single()
- if(inserted.error?.code==='23505')throw Error('This email already exists. Check Contacts, Deleted contacts and Lost & Found.')
- if(inserted.error)throw inserted.error
- const id=inserted.data?.id
+ const {data:id,error}=await db.rpc('save_inbox_contact',{
+  p_org:org,p_message:draft.messageId,p_values:values,p_forwarded:!!draft.forwarded
+ })
+ if(error?.code==='PGRST202')throw Error('Run the manual Inbox contact SQL in Supabase before saving.')
+ if(error)throw error
  if(!id)throw Error('No contact ID returned. Check Contacts before retrying.')
- const check=await db.from('contacts').select('id,email,quarantined_at').eq('organization_id',org).eq('id',id).single()
- if(check.error||!check.data||check.data.quarantined_at||check.data.email?.toLowerCase()!==email)
-  throw Error('Could not verify the saved contact. Check Contacts before retrying. '+(check.error?.message||''))
- let warning=''
- if(fields.p_event_id){
-  try{
-   const link=await db.from('contact_events').insert({organization_id:org,contact_id:id,event_id:fields.p_event_id})
-   if(link.error)throw link.error
-  }catch{warning='Contact saved. The event could not be linked.'}
- }
- return {id,values:{...values,email},warning}
+ const check=await db.from('contacts').select('id,email,lead_status,quarantined_at').eq('organization_id',org).eq('id',id).single()
+ if(check.error||!check.data||check.data.lead_status!=='cleaned'||check.data.quarantined_at||check.data.email?.toLowerCase()!==values.email.trim().toLowerCase())
+  throw Error('The database returned an ID but the contact could not be verified. Check All contacts before retrying. '+(check.error?.message||''))
+ return {id,values,warning:''}
 }

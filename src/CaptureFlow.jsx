@@ -41,15 +41,18 @@ export default function CaptureFlow({db,org,events,companies=[],server,onSaved,o
  if(draft&&draft.org!==org)throw Error('Reopen this message in its original workspace.')
  if(draft&&(!values.email.trim()||knownAddresses(contacts).has(values.email.trim().toLowerCase())))throw Error('Enter an email address that is not already on a contact.')
  const notes=[values.notes,...Object.entries(signatureLinks).filter(([,v])=>v.trim()).map(([k,v])=>k+' · '+v.trim())].filter(Boolean).join('\n')
- const result=draft?await saveInboxContact(db,org,{...values,notes}):await saveCapturedContact(db,org,{...values,notes},file);S({...result.values,id:result.id});W(result.warning);setStep(3);
+ if(draft){
+  const result=await saveInboxContact(db,org,{...values,notes},draft)
+  S({...result.values,id:result.id});setStep(3)
+  try{await onSaved()}catch{W('Contact saved. Refresh Contacts to see the latest list.')}
+  onOpenContact?.(result.id)
+  return
+ }
+ const result=await saveCapturedContact(db,org,{...values,notes},file);S({...result.values,id:result.id});W(result.warning);setStep(3);
  try{
  const {error}=await db.rpc('save_tree_card',{p_org:org,p_card:{contact_id:result.id,pipeline:'Leads',lane:{A:'hot',B:'warm',C:'long_term'}[values.category],clock:'pause'}});
  if(error)throw error;
  }catch{W([result.warning,'Contact saved. Check the stage on the contact card after Tree setup.'].filter(Boolean).join(' '))}
- if(draft?.forwarded&&draft.values.email===values.email.trim().toLowerCase()){
-  try{const {error}=await db.rpc('link_forwarded_message',{p_org:org,p_message:draft.messageId,p_contact:result.id});if(error)throw error}
-  catch{W('Contact saved. The forwarded email could not be linked. Check the mailbox migration.')}
- }
  try{await onSaved()}catch{W('Contact saved. Refresh the contact list if it does not appear yet.')}}catch(err){E(err.message||'Contact could not be saved.');dialog.current?.querySelector('.capture-content')?.scrollTo?.(0,0)}finally{if(alive.current)B(false)}}
  async function createEvent(){if(!eventName.trim()||busy)return;B(true);E('');try{const {data,error}=await db.from('events').insert({organization_id:org,name:eventName.trim(),location:eventLocation.trim()||null,starts_at:eventDate||null}).select('*').single();if(error)throw error;onEventCreated(data);change('event_id',data.id);EO(false);EN('');EL('');ED('');}catch(err){E('Event could not be created: '+err.message)}finally{B(false)}}
  function reset(){S(null);V(initial);F(null);ROT(0);TR(0);CONF(null);E('');W('');EO(false);setStep(1)}
@@ -72,9 +75,9 @@ export default function CaptureFlow({db,org,events,companies=[],server,onSaved,o
  <label className="event-picker">Where did you meet?<select value={values.event_id} onChange={e=>change('event_id',e.target.value)}><option value="">No event selected</option>{events.map(event=><option key={event.id} value={event.id}>{event.name}</option>)}</select></label>
  {!eventOpen?<button type="button" className="text-button new-event" onClick={()=>EO(true)}>＋ Create new event</button>:<fieldset className="inline-event"><legend>New event</legend><label>Event name<input value={eventName} onChange={e=>EN(e.target.value)}/></label><label>Location<input value={eventLocation} onChange={e=>EL(e.target.value)}/></label><label>Date (optional)<input type="date" value={eventDate} onChange={e=>ED(e.target.value)}/></label><div><button type="button" disabled={busy||!eventName.trim()} onClick={createEvent}>Create & select event</button><button type="button" className="secondary" disabled={busy} onClick={()=>EO(false)}>Cancel</button></div></fieldset>}
  <details className="capture-notes"><summary>Notes & card text</summary><label>Contact notes<textarea value={values.notes} onChange={e=>change('notes',e.target.value)}/></label></details>
- </form>:<><div className="saved-mark">✓</div><h3 className="saved-title">{saved?.first_name} is saved</h3><p className="capture-description">{names[saved?.category]}</p><p>Review and approve this contact under Contacts before starting a workflow.</p></>}
+ </form>:<><div className="saved-mark">✓</div><h3 className="saved-title">{saved?.first_name} is saved</h3><p className="capture-description">{names[saved?.category]}</p><p>{draft?'Reviewed · Automation paused':'Review and approve this contact under Contacts before starting a workflow.'}</p></>}
  </div>
- {!(busy&&status)&&step===2&&<div className="capture-actions"><button className="capture-primary" type="submit" form="capture-review" disabled={busy||eventOpen}>{busy?'Saving…':draft?'Save contact':'Save contact & continue'}<span>→</span></button><small>{eventOpen?'Create or cancel the new event to continue':'Save for review. No email will be sent.'}</small></div>}
+ {!(busy&&status)&&step===2&&<div className="capture-actions">{draft&&error&&<small role="alert">{error}</small>}<button className="capture-primary" type="submit" form="capture-review" disabled={busy||eventOpen}>{busy?'Saving…':draft?'Save & approve contact':'Save contact & continue'}<span>→</span></button><small>{eventOpen?'Create or cancel the new event to continue':'Save for review. No email will be sent.'}</small></div>}
  {step===3&&<div className="capture-actions">{draft&&onOpenContact&&<button type="button" disabled={busy} onClick={()=>onOpenContact(saved.id)}>Open contact</button>}{!draft&&<button className="capture-secondary secondary" disabled={busy} onClick={reset}><CameraIcon/>Scan next card</button>}<button className="text-button" disabled={busy} onClick={exit}>Done</button></div>}
  </section></div>
 }
