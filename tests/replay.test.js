@@ -15,7 +15,7 @@ test('404 imported, replayed and classified once without activating outreach',as
  alter table email_messages add message_at timestamptz;
  insert into organizations(id,name) values('${org}','Demo');
  insert into organization_members values('${org}','${uid}','member');`);
- for(const file of ['202611070001_workflow_execution','202611070002_spreadsheet_fields','202612180001_listcleaner','202612180003_listcleaner_auto_shared_email','202612220001_relationship_lifecycle','202612220002_operations','202612220003_safe_transfer_replay','202612220004_review_and_automation'])
+ for(const file of ['202611070001_workflow_execution','202611070002_spreadsheet_fields','202612180001_listcleaner','202612180003_listcleaner_auto_shared_email','202612220001_relationship_lifecycle','202612220002_operations','202612220003_safe_transfer_replay','202612220004_review_and_automation','202612290002_listcleaner_gate'])
  await db.exec(readFileSync('supabase/migrations/'+file+'.sql','utf8'));
  await db.exec('set role authenticated');
  const rows=Array.from({length:404},(_,i)=>({id:'row'+i,type:'Contact',first_name:'Person '+i,company:'Demo',approved:true,file:'sample.xlsx',parkingRelease:'saved',original:[i]}));
@@ -47,5 +47,12 @@ test('404 imported, replayed and classified once without activating outreach',as
  assert.equal((await db.query("select count(*)::int n from tasks")).rows[0].n,0);
  await send({...reviewed,id:'next2',classification:{...reviewed.classification,approved:false}});
  assert.equal((await db.query("select count(*)::int n from relationships")).rows[0].n,405);
+ const eventId=crypto.randomUUID();
+ await db.query("insert into events(id,organization_id,name) values($1,$2,'Conference')",[eventId,org]);
+ const mapped={...rows[0],id:'sheet:Conference:2',events:'Conference',eventId,scope_of_work:'Support',relationship_status:'Met'};
+ const transfer=r=>db.query('select import_listcleaner($1,$2)',[org,JSON.stringify([r])]);
+ await assert.rejects(transfer({...mapped,approved:false}),/Invalid approval/);
+ await transfer(mapped);
+ assert.equal((await db.query("select count(*)::int n from contact_events e join contacts c on c.id=e.contact_id where event_id=$1 and c.scope_of_work='Support' and c.relationship_status='Met'",[eventId])).rows[0].n,1);
  }finally{await db.close()}
 });

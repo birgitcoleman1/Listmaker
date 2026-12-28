@@ -337,6 +337,7 @@ export default function WorkbookReview({
   const visible = list.slice(offset * 15, offset * 15 + 15);
   function change(row, patch) {
     feedback(null);
+    if("events" in patch)patch.eventId="";
     if(row.classification?.approved&&['link','type','separate','first_name','last_name','company','email'].some(k=>k in patch)){
       patch={...patch,classification:undefined,approved:false};
     }
@@ -379,7 +380,7 @@ export default function WorkbookReview({
     if (!result.length) throw Error("No records detected");
     const plan = planRun(result, contacts, companies, workspace);
     await park(
-      plan.map((r) => ({ ...r, approved: !!r.automatic })),
+      plan.map((r) => ({ ...r, approved: false })),
       book.map((s) => s.name),
     );
     choose(null);
@@ -549,7 +550,7 @@ export default function WorkbookReview({
     <section className="panel workbook-panel">
       <h3>ListCleaner 2.0</h3>
       <p>
-        Click Move to Listmaker once to send ready records to{" "}
+        Approve each record, then click Move to Listmaker to transfer approved records to{" "}
         <strong>{workspace}</strong>. Moved leads
         leave ListCleaner. Leads needing review stay parked.
       </p>
@@ -934,7 +935,7 @@ export default function WorkbookReview({
                       </button>
                     )}
                     <div className="form-grid">
-                      {fields.map((k) => (
+                      {(r.kind==="Spreadsheet"?[...fields,"scope_of_work","relationship_status"]:fields).map((k) => (
                         <label key={k}>
                           {k.replace("_", " ")}
                           {[
@@ -944,14 +945,14 @@ export default function WorkbookReview({
                             "relationship",
                           ].includes(k) ? (
                             <textarea
-                              value={r[k]}
+                              value={r[k]||""}
                               onChange={(e) =>
                                 change(r, { [k]: e.target.value })
                               }
                             />
                           ) : (
                             <input
-                              value={r[k]}
+                              value={r[k]||""}
                               onChange={(e) =>
                                 change(r, {
                                   [k]: e.target.value,
@@ -974,12 +975,7 @@ export default function WorkbookReview({
                               link:
                                 e.target.value === "new" ? "" : e.target.value,
                               separate: e.target.value === "new",
-                              approved:
-                                e.target.value === "new" &&
-                                !issue(
-                                  { ...r, link: "", separate: true },
-                                  workspace,
-                                ),
+                              approved:false,
                             })
                           }
                         >

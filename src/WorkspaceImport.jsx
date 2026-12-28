@@ -1,3 +1,4 @@
+import { parkingStore } from "./parking.js";
 import React, { useState } from "react";
 import {
   readSpreadsheet,
@@ -31,18 +32,22 @@ function issue(s) {
   if (fields.length !== new Set(fields).size) return "Duplicate fields";
   return "";
 }
-export default function WorkspaceImport({ db, org, onImported, events = [] }) {
+export default function WorkspaceImport({
+  owner,
+  org,
+  workspace,
+  openCleaner,
+  storage,
+  events = [],
+}) {
   const [book, B] = useState([]),
     [index, I] = useState(0),
     [all, A] = useState(false),
     [filename, F] = useState(""),
     [batch, BATCH] = useState(""),
-    [policy, P] = useState(""),
     [busy, BUSY] = useState(false),
     [error, E] = useState(""),
-    [results, R] = useState([]),
-    [progress, PR] = useState(0);
-  const created = React.useRef(new Map());
+    [saved, setSaved] = useState(0);
   const sheet = book[index],
     mapping = sheet?.mapping || [],
     rows = React.useMemo(
@@ -75,18 +80,17 @@ export default function WorkspaceImport({ db, org, onImported, events = [] }) {
     if (!file) return;
     BUSY(true);
     E("");
-    R([]);
+    setSaved(0);
     B([]);
     BATCH("");
     A(false);
-    created.current.clear();
+
     try {
       const data = await readSpreadsheet(await file.arrayBuffer(), file.name);
       if (!data.length) throw Error("No headers found");
       B(data.map((s) => prepare(s, events)));
       I(0);
       F(file.name);
-      P("");
     } catch (e) {
       E(e.message);
     } finally {
@@ -94,94 +98,95 @@ export default function WorkspaceImport({ db, org, onImported, events = [] }) {
     }
   }
   async function submit() {
-    if (busy || !policy || !total || selected.some(issue)) return;
-    const id = batch || crypto.randomUUID();
-    BATCH(id);
+    if (locked || !total || selected.some(issue)) return;
     BUSY(true);
     E("");
-    PR(0);
-    R([]);
-    const output = [];
-    let current = "";
     try {
-      for (const s of selected) {
-        current = s.name;
-        let event = s.event;
-        if (event === "new") {
-          const k = key(s.name) || s.name;
-          if (!created.current.has(k)) {
-            const { data, error } = await db
-              .from("events")
-              .insert({ organization_id: org, name: s.name })
-              .select("id")
-              .single();
-            if (error) throw error;
-            created.current.set(k, data.id);
-          }
-          event = created.current.get(k);
-        }
+      if (!workspace) throw Error("Select a workspace first.");
+      const items = selected.flatMap((s) => {
+        const event =
+          s.event === "new"
+            ? s.name
+            : events.find((e) => e.id === s.event)?.name || "";
+        if (s.event && !event) throw Error("Recheck the event for " + s.name);
         const mapped = mapImportRows(s, s.mapping);
-        for (let start = 0; start < mapped.length; start += 100) {
-          const chunk = mapped.slice(start, start + 100);
-          const { data, error } = await db.rpc("import_contacts", {
-            p_org: org,
-            p_batch: id,
-            p_file: filename,
-            p_sheet: s.name,
-            p_policy: policy,
-            p_rows: chunk.map(({ rowNumber, data }) => ({ rowNumber, data })),
-          });
-          if (error) throw error;
-          if (data?.length !== chunk.length)
-            throw Error("Incomplete import response");
-          if (event) {
-            const ids = [
-              ...new Set(
-                data
-                  .filter((r) => ["success", "skipped"].includes(r.status))
-                  .map((r) => r.contact_id),
-              ),
-            ];
-            if (ids.some((v) => !v))
-              throw Error("Missing contact ID for event link");
-            if (ids.length) {
-              const result = await db.from("contact_events").upsert(
-                ids.map((contact_id) => ({
-                  organization_id: org,
-                  contact_id,
-                  event_id: event,
-                })),
-                {
-                  onConflict: "organization_id,contact_id,event_id",
-                  ignoreDuplicates: true,
-                },
-              );
-              if (result.error) throw result.error;
-            }
-          }
-          output.push(...data.map((r) => ({ ...r, sheet: s.name })));
-          R([...output]);
-          PR(output.length);
-        }
-      }
-      await onImported();
+        return mapped.map(({ rowNumber, data, errors }, i) => ({
+          first_name: "",
+          last_name: "",
+          email: "",
+          company: "",
+          phone: "",
+          job_title: "",
+          location: "",
+          source: "",
+          notes: "",
+          task: "",
+          history: "",
+          ...data,
+          id: "sheet:" + s.name + ":" + rowNumber,
+          file: filename,
+          sheet: s.name,
+          row: rowNumber,
+          column: 1,
+          kind: "Spreadsheet",
+          type: "Contact",
+          workspace,
+          original: s.rows[i].cells.map(String),
+          events: event,
+          eventId: s.event === "new" ? "" : s.event,
+          relationship: data.partner_referrals || "",
+          status: data.outreach_status || "",
+          emailCandidates: data.email?[data.email]:[],
+          warning: errors.join(" · "),
+          approved: false,
+        }));
+      });
+      const id = crypto.randomUUID();
+      await (storage || parkingStore(owner, org)).save({
+        id,
+        items,
+        created: Date.now(),
+        sheets: selected.map((s) => s.name),
+      });
+      BATCH(id);
+      setSaved(items.length);
     } catch (e) {
-      E(
-        current +
-          " — " +
-          e.message +
-          " Retry here to finish this batch without duplicating completed rows.",
-      );
+      E(e.message || "Could not save this batch in ListCleaner.");
     } finally {
       BUSY(false);
     }
   }
+  if (saved)
+    return (
+      <section className="panel">
+        <h3>Saved to ListCleaner</h3>
+        <p role="status">
+          {saved} rows awaiting approval · {filename}
+        </p>
+        <p>
+          Saved in this browser for {workspace}. No contacts or events have been
+          changed.
+        </p>
+        <button onClick={openCleaner}>Review in ListCleaner</button>{" "}
+        <button
+          className="secondary"
+          onClick={() => {
+            B([]);
+            BATCH("");
+            setSaved(0);
+          }}
+        >
+          Upload another file
+        </button>
+      </section>
+    );
   return (
     <section className="panel workspace-import">
-      <h3>Import contacts</h3>
+      <h3>Prepare import</h3>
       <p>
         Upload an .xls, .xlsx or .csv file. Review the column and event matches
-        before importing.
+        before sending rows to ListCleaner. Drafts stay in this browser. Approve
+        each contact in ListCleaner before transferring it to Contacts.
       </p>
       <label>
         Spreadsheet
@@ -228,8 +233,8 @@ export default function WorkspaceImport({ db, org, onImported, events = [] }) {
           <h4>Match worksheets to events</h4>
           <p>
             Matching names select an existing event. Choose a different event or
-            leave the sheet unlinked. Skipping an existing email still links
-            that contact to the selected event.
+            leave the sheet unlinked. Resolve duplicates and approve event links
+            in ListCleaner.
           </p>
           {book.map(
             (s, i) =>
@@ -296,7 +301,9 @@ export default function WorkspaceImport({ db, org, onImported, events = [] }) {
           </label>
           {sheet.rows.length > 5000 ? (
             <p role="alert">
-              Limit 5,000 rows per sheet. Split this file before importing.
+              Limit 5,000 rows per sheet. Split this file before sending rows to
+              ListCleaner. Drafts stay in this browser. Approve each contact in
+              ListCleaner before transferring it to Contacts.
             </p>
           ) : (
             <>
@@ -341,13 +348,16 @@ export default function WorkspaceImport({ db, org, onImported, events = [] }) {
                 <p role="alert">Map each contact field only once.</p>
               )}
               {!mapping.includes("first_name") && (
-                <p role="alert">Map a column to First name before importing.</p>
+                <p role="alert">
+                  Map a column to First name before sending rows to ListCleaner.
+                  Drafts stay in this browser. Approve each contact in
+                  ListCleaner before transferring it to Contacts.
+                </p>
               )}
               <h4>Preview — first 10 of {rows.length} rows</h4>
               <p>
                 {rows.filter((r) => r.errors.length).length} rows have
-                validation errors. Invalid rows will be recorded as failed;
-                other rows can proceed.
+                validation errors. Correct them in ListCleaner.
               </p>
               <div className="table-scroll">
                 <table>
@@ -375,88 +385,15 @@ export default function WorkspaceImport({ db, org, onImported, events = [] }) {
               </div>
             </>
           )}
-          <label>
-            Duplicate email addresses
-            <select
-              required
-              disabled={locked}
-              value={policy}
-              onChange={(e) => P(e.target.value)}
-            >
-              <option value="">Choose how to handle duplicates…</option>
-              <option value="skip">Skip existing emails</option>
-              <option value="update">
-                Update existing emails with non-empty mapped values
-              </option>
-              <option value="create">
-                Create new contacts; duplicate emails fail
-              </option>
-            </select>
-          </label>
           <p>
-            Duplicates are matched by email within this workspace, ignoring
-            capitalization. Rows without email create new contacts. Review them
-            carefully before starting a new import.
-          </p>
-          <p>
-            {selected.length} worksheets · {total} rows ·{" "}
-            {selected.filter((s) => s.event === "new").length} sheets requesting
-            new events
+            {selected.length} worksheets · {total} rows
           </p>
           <button
-            disabled={busy || !policy || !total || selected.some(issue)}
+            disabled={locked || !total || selected.some(issue)}
             onClick={submit}
           >
-            {busy
-              ? `Importing ${progress}/${total}…`
-              : batch
-                ? "Resume / check import"
-                : "Import reviewed rows"}
+            {busy ? "Saving…" : "Send to ListCleaner"}
           </button>
-          {results.length > 0 && (
-            <section aria-live="polite">
-              <h4>Import results</h4>
-              {!busy && !error && !all && book.length > 1 && (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => {
-                    B(
-                      book.map((s, i) => ({
-                        ...s,
-                        include: i === index ? false : s.include,
-                        event:
-                          created.current.get(key(s.name) || s.name) || s.event,
-                      })),
-                    );
-                    I((index + 1) % book.length);
-                    BATCH("");
-                    R([]);
-                    PR(0);
-                    P("");
-                  }}
-                >
-                  Review another worksheet
-                </button>
-              )}
-              <p>
-                {results.filter((r) => r.status === "success").length}{" "}
-                successful ·{" "}
-                {results.filter((r) => r.status === "skipped").length} skipped ·{" "}
-                {results.filter((r) => r.status === "failed").length} failed
-              </p>
-              <ul>
-                {results
-                  .filter((r) => r.status !== "success")
-                  .map((r) => (
-                    <li key={r.sheet + ":" + r.row}>
-                      {r.sheet} · Row {r.row}: {r.status} —{" "}
-                      {r.error || "Email already exists"}
-                    </li>
-                  ))}
-              </ul>
-            </section>
-          )}
         </>
       )}
     </section>

@@ -2,10 +2,16 @@ import test from 'node:test';import assert from 'node:assert/strict';import {JSD
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost'});Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,Node:dom.window.Node,MutationObserver:dom.window.MutationObserver});Object.defineProperty(globalThis,'navigator',{value:dom.window.navigator,configurable:true});window.scrollTo=()=>{};dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true};dom.window.HTMLDialogElement.prototype.close=function(){this.open=false};
 await fs.mkdir(new URL('../.qa/ui-tests/',import.meta.url),{recursive:true});const out=new URL('../.qa/ui-tests/bundle.mjs',import.meta.url);await build({stdin:{contents:"export {default as Tree} from './src/Tree.jsx';export {default as App} from './src/App.jsx';export {default as WorkspaceImport} from './src/WorkspaceImport.jsx';export {default as CaptureFlow} from './src/CaptureFlow.jsx';export {default as MailWorkspace} from './src/MailWorkspace.jsx';export {ContactTimeline,WorkflowOutbox} from './src/EmailList.jsx';",resolveDir:process.cwd(),loader:'jsx'},outfile:out.pathname,bundle:true,platform:'node',format:'esm',packages:'external',loader:{'.css':'empty'},define:{'import.meta.env':'{}'}});const {Tree,App,WorkspaceImport,CaptureFlow,MailWorkspace,ContactTimeline,WorkflowOutbox}=await import(out.href);const {render,fireEvent,screen,waitFor,cleanup}=await import('@testing-library/react');test.afterEach(cleanup);
 const check=async(fn)=>waitFor(fn,{timeout:3000});
-test('import screen reads an upload, permits mapping correction, validates and reports row outcomes',async()=>{
- const db=memoryDb();let payload;db.rpcHandlers.import_contacts=args=>{payload=args;return [{row:2,status:'success'},{row:3,status:'failed',error:'Invalid email address'}]};render(React.createElement(WorkspaceImport,{db,org:'org',onImported:async()=>{}}));
- const file={name:'contacts.csv',arrayBuffer:async()=>new TextEncoder().encode('First Name,Email,Custom\nMaya,maya@example.com,Director\nAlex,bad,Manager').buffer};fireEvent.change(screen.getByLabelText('Spreadsheet'),{target:{files:[file]}});await check(()=>assert.ok(screen.getByText('Match your columns')));fireEvent.change(screen.getByLabelText('Map column 3: Custom'),{target:{value:'job_title'}});assert.ok(screen.getByText(/1 rows have validation errors/));fireEvent.change(screen.getByLabelText('Duplicate email addresses'),{target:{value:'skip'}});fireEvent.click(screen.getByRole('button',{name:'Import reviewed rows'}));await check(()=>assert.ok(screen.getByText(/1 successful · 0 skipped · 1 failed/)));assert.equal(payload.p_org,'org');assert.equal(payload.p_rows[0].data.job_title,'Director');assert.ok(screen.getByText(/Row 3: failed/));
-});
+test('mapped rows including validation issues are parked without any database calls',async()=>{
+ let draft;
+ render(React.createElement(WorkspaceImport,{workspace:'Demo',storage:{save:async d=>draft=d}}))
+ const file={name:'contacts.csv',arrayBuffer:async()=>new TextEncoder().encode('First Name,Email,Custom\nMaya,maya@example.com,Director\nAlex,bad,Manager').buffer};fireEvent.change(screen.getByLabelText('Spreadsheet'),{target:{files:[file]}});await check(()=>assert.ok(screen.getByText('Match your columns')));fireEvent.change(screen.getByLabelText('Map column 3: Custom'),{target:{value:'job_title'}});assert.ok(screen.getByText(/1 rows have validation errors/));
+ fireEvent.click(screen.getByText('Send to ListCleaner'))
+ await screen.findByText('Saved to ListCleaner')
+ assert.equal(draft.items[0].job_title,'Director')
+ assert.match(draft.items[1].warning,/Invalid email/)
+ assert.ok(draft.items.every(r=>r.approved===false))
+})
 test('unfiltered contact tiles open a dialog and email timeline renders once with safe content',async()=>{
  const db=memoryDb({organizations:[{id:'org',name:'Workspace'}],contacts:[{id:'c',organization_id:'org',first_name:'Michael',last_name:'Cella',email:'maya@example.com'}],email_messages:[{id:'m',organization_id:'org',contact_id:'c',direction:'inbound',subject:'Hello',body:'<script>bad()</script>',status:'received',created_at:'2026-11-07T10:00:00Z'}]});db.auth={getSession:async()=>({data:{session:{user:{id:'u',email:'owner@example.com'},access_token:'test'}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})};
  render(React.createElement(App,{client:db}));await check(()=>assert.ok(screen.getByText('Keep the conversation going.')));fireEvent.click(screen.getAllByRole('button',{name:/Contacts/})[0]);await check(()=>assert.ok(screen.getByRole('button',{name:'Open Michael Cella'})));fireEvent.click(screen.getByRole('button',{name:'Open Michael Cella'}));await check(()=>assert.ok(screen.getByRole('dialog',{name:'Contact information'})));assert.equal(screen.queryByText(/Incoming · Hello/),null);const more=screen.getByText('More actions & details');fireEvent.click(more);fireEvent.click(screen.getByRole('button',{name:'Delete contact'}));assert.ok(screen.getByText('Confirm deletion'));fireEvent.click(screen.getByText('Cancel'));fireEvent.click(Array.from(screen.getByRole('dialog').querySelectorAll('button')).find(b=>b.textContent==='Communication'));assert.equal(screen.getAllByText(/Incoming · Hello/).length,1);assert.equal(document.querySelectorAll('script').length,0);assert.ok(screen.getByText('<script>bad()</script>'));fireEvent.click(screen.getByRole('button',{name:'Close contact'}));await check(()=>assert.equal(screen.queryByRole('dialog'),null));
@@ -107,27 +113,23 @@ test('board requires a workspace owner on promotion and exposes stage timers',as
  assert.ok(screen.getByLabelText('Instructions'));
 });
 
-test('all worksheets match events and preserve sheet identity and duplicate attendance on retry',async()=>{
+test('all worksheets retain event choices and separate unapproved rows for shared emails',async()=>{
  const x=await import('xlsx'),book=x.utils.book_new()
  x.utils.book_append_sheet(book,x.utils.aoa_to_sheet([['First name','Email'],['Maya','a@example.org']]),'Trade-Show')
  x.utils.book_append_sheet(book,x.utils.aoa_to_sheet([['Email','Name'],['a@example.org','Maya Chen']]),'Dinner')
- const db=memoryDb(),calls=[],links=[]
- db.rpcHandlers.import_contacts=args=>{calls.push(args);return [{row:2,status:args.p_sheet==='Dinner'?'skipped':'success',contact_id:'c'}]}
- db.from=t=>{assert.equal(t,'contact_events');return {upsert:async(rows,opt)=>{assert.ok(opt.ignoreDuplicates);links.push(rows[0].event_id);return {}}}}
- render(React.createElement(WorkspaceImport,{db,org:'org',events:[{id:'one',name:'Trade show'},{id:'two',name:'Dinner'}],onImported:async()=>{}}))
+ let draft;
+ render(React.createElement(WorkspaceImport,{workspace:'Demo',storage:{save:async d=>draft=d},events:[{id:'one',name:'Trade show'},{id:'two',name:'Dinner'}]}))
  const file={name:'two.xls',arrayBuffer:async()=>x.write(book,{type:'array',bookType:'xls'})}
  fireEvent.change(screen.getByLabelText('Spreadsheet'),{target:{files:[file]}})
  const select=await screen.findByLabelText('Sheet')
  assert.equal(select.options[2].value,'all')
  fireEvent.change(select,{target:{value:'all'}})
  assert.equal(screen.getByLabelText('Event for Trade-Show').value,'one')
- fireEvent.change(screen.getByLabelText('Duplicate email addresses'),{target:{value:'skip'}})
- fireEvent.click(screen.getByText('Import reviewed rows'))
- await screen.findByText(/1 successful · 1 skipped/)
- assert.deepEqual(links,['one','two'])
- assert.deepEqual(calls.map(c=>c.p_sheet),['Trade-Show','Dinner'])
- assert.equal(calls[1].p_rows[0].data.last_name,'Chen')
- fireEvent.click(screen.getByText('Resume / check import'))
- await check(()=>assert.equal(calls.length,4))
- assert.equal(new Set(calls.map(c=>c.p_batch)).size,1)
+ fireEvent.click(screen.getByText('Send to ListCleaner'))
+ await screen.findByText('Saved to ListCleaner')
+ assert.deepEqual(draft.items.map(r=>r.eventId),['one','two'])
+ assert.deepEqual(draft.sheets,['Trade-Show','Dinner'])
+ assert.equal(draft.items[1].last_name,'Chen')
+ assert.ok(draft.items.every(r=>!r.approved))
+ assert.notEqual(draft.items[0].id,draft.items[1].id)
 })

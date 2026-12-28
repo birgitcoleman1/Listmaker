@@ -116,6 +116,8 @@ test("Cleaning, editing and reopening batches never writes before explicit trans
   const template = [...drafts.values()][0].items.find(
     (r) => r.first_name === "Alice",
   );
+  assert.equal(template.approved,false);
+  fireEvent.click(screen.getAllByLabelText("Approve record")[0]);
   fail = true;
   await move(1);
   await screen.findByText(/Transfer stopped/);
@@ -153,7 +155,11 @@ test("Cleaning, editing and reopening batches never writes before explicit trans
     },
   });
   await start();
-  await screen.findByText(/Review complete/);
+  await screen.findByText(/need your attention/);
+  for(const box of screen.getAllByLabelText("Approve record")){
+   assert.equal(box.checked,false);
+   fireEvent.click(box);
+  }
   assert.equal(call, undefined);
   assert.equal(drafts.size, 2);
   await move(2);
@@ -176,7 +182,11 @@ test("Cleaning, editing and reopening batches never writes before explicit trans
     ).buffer}]}
   });
   await start();
-  await screen.findByText(/Review complete/);
+  await screen.findByText(/need your attention/);
+  for(const box of screen.getAllByLabelText("Approve record")){
+   assert.equal(box.checked,false);
+   fireEvent.click(box);
+  }
   fireEvent.click(screen.getByText("Ready (1)"));
   const approval=await screen.findByLabelText(/Apply classification/);
   assert.equal(approval.checked,false);
@@ -196,7 +206,7 @@ test("Cleaning, editing and reopening batches never writes before explicit trans
   const parked = structuredClone(batch.items);
   batch.items.push(
     ...Array.from({ length: 404 }, (_, i) => ({
-      ...template,
+      ...template,approved:true,
       id: "ready-" + i,
       row: i + 10,
       last_name: "Jones" + i,

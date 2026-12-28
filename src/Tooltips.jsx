@@ -25,7 +25,7 @@ const help={
  'workflows':'Build timed sequences of emails, tasks and waiting periods.',
  'email templates':'Write reusable emails and choose whether to include a signature.',
  'categories':'Set contact groups and the delay for their reminders.',
- 'import records':'Import a spreadsheet or review previous source rows.',
+ 'import records':'Map worksheets and send drafts to ListCleaner for approval.',
  'inbox':'Read and organize messages from your connected mailbox.',
  'email settings':'Edit your signature and connect or verify your mailbox.',
  'workspace':'Choose the organization whose records you want to see.',
