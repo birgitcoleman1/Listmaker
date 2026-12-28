@@ -45,14 +45,15 @@ export function mailDraft(message, own, known, folder) {
       )
     )
       continue;
-    const match = address.exec(header[1].slice(0, 512));
+    const raw=header[1]||lines[i+1]||"";
+    const match = address.exec(raw.slice(0, 512));
     if (!match) continue;
     email = canonical(match[0]);
-    display = header[1]
+    display = raw
       .slice(0, match.index)
       .replace(/(?:mailto:)?[<\s"\[]*$/i, "")
       .replace(/^[\s"]+|[\s"<\[]+$/g, "");
-    start = i + 1;
+    start = i + (header[1]?1:2);
     forwarded = true;
     marker = -1;
   }
@@ -69,7 +70,7 @@ export function mailDraft(message, own, known, folder) {
     )
   )
     return null;
-  if (!forwarded && (marker >= 0 || subject.test(message.subject || ""))) {
+  if (!forwarded && marker >= 0) {
     email = "";
     display = "";
   }
@@ -96,11 +97,12 @@ export function mailDraft(message, own, known, folder) {
   );
   const signature = body
     .slice(signoff >= 0 ? signoff + 1 : -9)
-    .slice(0, 10)
-    .map((l) => l.slice(0, 200))
+    .slice(0, 18)
+    .map((l) => l.slice(0, 700))
     .join("\n");
+  const links=signatureFields(signature)
   const parsed = parseCard(
-    email + "\n" + signature.replace(/\s+[|•]\s+/g, "\n"),
+    email + "\n" + signature.replace(/(?:https?:\/\/|www\.|whatsapp:|tel:)\S+/gi," ").replace(/\s+[|•]\s+/g, "\n"),
   );
   const local = email.split("@")[0];
   if (
@@ -127,13 +129,40 @@ export function mailDraft(message, own, known, folder) {
   return {
     forwarded,
     signature,
+    links,
     values: normalizeContact({
       email,
       first_name,
       last_name: last.join(" "),
-      phone: parsed.phone || "",
+      phone: links.phone || parsed.phone || links.whatsapp || "",
       company: company || parsed.company || "",
       job_title,
     }),
   };
+}
+
+function signatureFields(text){
+ const fields={}
+ for(const token of text.match(/(?:https?:\/\/|www\.|tel:|whatsapp:)[^\s<>"']+/gi)||[]){
+  const value=token.replace(/[.,;)]+$/,'')
+  if(/^tel:/i.test(value)){
+   const phone=value.slice(4).split(/[;?]/)[0].replace(/%2b/ig,'+').replace(/%20/g,' ')
+   if(/^\+?[\d() .-]{7,25}$/.test(phone))fields.phone??=phone
+   continue
+  }
+  try{
+   const url=new URL(/^www\./i.test(value)?'https://'+value:value)
+   const host=url.hostname.toLowerCase().replace(/^www\./,'')
+   if(host==='wa.me'||/(^|\.)whatsapp\.com$/.test(host)||url.protocol==='whatsapp:'){
+    const digits=(url.searchParams.get('phone')||url.pathname).replace(/\D/g,'')
+    if(/^\d{7,15}$/.test(digits))fields.whatsapp??='+'+digits
+   }else if(/(^|\.)linkedin\.com$/.test(host)&&/^\/(in|company|pub)\//i.test(url.pathname)){
+    fields.linkedin??=url.origin+url.pathname
+   }else if(!/facebook|instagram|twitter|unsubscribe|tracking|click\.|youtube|\.png|\.jpg/i.test(value)&&!url.username&&!url.password){
+    fields.website??=url.origin
+   }
+  }catch{}
+ }
+ fields.whatsapp??=text.match(/\b(?:whatsapp|wa)\s*[:.]?\s*(\+?\d[\d ().-]{6,22}\d)/i)?.[1]
+ return fields
 }

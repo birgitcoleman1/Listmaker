@@ -93,20 +93,20 @@ test("Only workspace admins see Feature Requests and can file, group, deploy and
  assert.equal(screen.queryByLabelText('Headline'),null)
  }finally{window.confirm=confirm}
 })
-test('board requires a workspace owner on promotion and exposes stage timers',async()=>{
+test('board requires a directory partner on promotion and exposes stage timers',async()=>{
  const lane={organization_id:'org',pipeline:'Leads',id:'hot',label:'Hot',position:1,mode:'manual',unit:'months',steps:[]};
- const db=memoryDb({tree_lanes:[lane,{...lane,pipeline:'Prospects',id:'qualified',label:'Qualified'}],tree_schedule:[{id:'a',organization_id:'org',contact_id:'c',pipeline:'Leads',lane:'hot',owners:[],revision:1,entered:new Date().toISOString()}]});
+ const db=memoryDb({partners:[{organization_id:'org',id:'partner',name:'Directory Partner'}],tree_lanes:[lane,{...lane,pipeline:'Prospects',id:'qualified',label:'Qualified'}],tree_schedule:[{id:'a',organization_id:'org',contact_id:'c',pipeline:'Leads',lane:'hot',owners:[],revision:1,entered:new Date().toISOString()}]});
  db.rpcHandlers.tree_team=()=>[{id:'u',email:'owner@example.org'}];
  let sent;db.rpcHandlers.save_tree_card=p=>{sent=p.p_card};
  render(React.createElement(Tree,{db,org:'org',page:'Leads',canManage:true,contacts:[{id:'c',first_name:'Maya'}]}));
  fireEvent.click(await screen.findByText('Edit or move'));
  fireEvent.change(screen.getByLabelText('Relationship'),{target:{value:'Prospects'}});
- const owner=screen.getByLabelText('owner@example.org');
+ const owner=screen.getByLabelText('Directory Partner');
  assert.equal(screen.getByText('Confirm handover').disabled,true);
  fireEvent.click(owner);
  fireEvent.click(screen.getByText('Confirm handover'));
  await check(()=>assert.equal(sent.pipeline,'Prospects'));
- assert.deepEqual(sent.owners,['u']);
+ assert.deepEqual(sent.owners,['partner']);
  fireEvent.click(screen.getByText('Configure'));
  assert.ok(screen.getByLabelText(/Duration/));
  fireEvent.click(screen.getByText('+ Step'));
@@ -141,7 +141,7 @@ test('Inbox creates a private editable draft only for unknown senders',async()=>
  let draft
  const inbox=render(React.createElement(MailWorkspace,{db,org:'org',contacts,create:d=>draft=d}))
  fireEvent.click(await screen.findByRole('button',{name:'Create contact'}))
- assert.equal(draft.messageId,'ava')
+ await check(()=>assert.equal(draft.messageId,'ava'))
  inbox.unmount()
  render(React.createElement(CaptureFlow,{mode:'manual',draft,contacts,org:'org',db,events:[]}))
  assert.equal(screen.getByLabelText('Email').value,'ava@example.com')

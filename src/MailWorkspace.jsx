@@ -7,10 +7,25 @@ export default function MailWorkspace({db,org,server,settings=false,contacts=[],
 
  const [account,A]=useState(null),[email,E]=useState(''),[password,P]=useState(''),[folders,F]=useState([]),[folder,FO]=useState('INBOX'),[messages,M]=useState([]),[locations,L]=useState([]),[busy,B]=useState(false),[error,ERR]=useState(''),[notice,N]=useState(''),[popup,POP]=useState(false),[name,NAME]=useState(''),[destination,DEST]=useState(''),[selected,S]=useState(''),[cursor,C]=useState(null),[more,MORE]=useState(false),[limit,LIMIT]=useState(100);
  const drafts=React.useMemo(()=>new Map(messages.map(m=>[m.id,mailDraft(m,account?.email,known,folder)])),[messages,account?.email,known,folder])
+ async function prepareContact(message,draft){
+  if(busy)return
+  B(true);ERR('');N('')
+  let chosen=draft
+  try{
+   const location=locations.find(l=>l.message_id===message.id)
+   const rich=await server('mail-sync',{action:'signature',location_id:location.id})
+   const enhanced=mailDraft({...message,...rich},account.email,known,folder)
+   if(enhanced&&(!draft.forwarded||enhanced.forwarded)&&(!draft.values.email||enhanced.values.email===draft.values.email||enhanced.forwarded&&!draft.forwarded)){
+    chosen={...draft,...enhanced,links:{...draft.links,...enhanced.links},values:{...draft.values,...Object.fromEntries(Object.entries(enhanced.values).filter(([,v])=>v))}}
+   }
+  }catch{chosen={...draft,cached:true}}
+  finally{B(false)}
+  create({...chosen,org,messageId:message.id})
+ }
  function actions(message){
   const draft=drafts.get(message.id)
   if(!draft||!create)return null
-  return <div className="tree-bar"><button type="button" className="secondary" onClick={()=>create({...draft,org,messageId:message.id})}>Create contact</button><small>{draft.forwarded?'Original sender · ':''}{draft.values.email||'Check the original sender'}</small></div>
+  return <div className="tree-bar"><button type="button" className="secondary" disabled={busy} onClick={()=>prepareContact(message,draft)}>Create contact</button><small>{draft.forwarded?'Original sender · ':''}{draft.values.email||'Check the original sender'}</small></div>
  }
  async function load(){const result=await db.from('mail_accounts').select('*').eq('organization_id',org).maybeSingle();if(result.error)throw result.error;A(result.data);if(result.data){E(result.data.email);const f=await db.from('mail_folders').select('*').eq('organization_id',org).eq('account_id',result.data.id).order('path');if(f.error)throw f.error;F(f.data);const list=await db.from('mail_locations').select('*,email_messages:email_messages!mail_locations_organization_id_message_id_fkey(*)').eq('organization_id',org).eq('account_id',result.data.id).eq('folder',folder).eq('present',true).order('uid',{ascending:false}).limit(limit);if(list.error)throw list.error;L(list.data);const seen=new Set();M(list.data.map(r=>r.email_messages).filter(m=>m&&!seen.has(m.id)&&seen.add(m.id)))}}
  async function run(fn){if(busy)return;B(true);ERR('');N('');try{await fn()}catch(e){ERR(e.message)}finally{B(false)}}

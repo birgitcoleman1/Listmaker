@@ -16,8 +16,8 @@ export const terms = {
   Network: "An external contact who may introduce leads or receive referrals.",
   Investor: "A contact considering or making an investment in a Client.",
   Partner:
-    "A person responsible for follow-up. Ownership requires a Listmaker workspace account.",
-  Associate: "Assign one or more Partners. The first is the primary owner.",
+    "A person responsible for follow-up. Select partners from Essentials → Partners. No login is required.",
+  Partners: "Assign one or more Partners. The first is the primary owner.",
   Stage:
     "The current step within a relationship. Configure stages under Settings → Tree Configuration.",
   Communication:
