@@ -1,4 +1,4 @@
-import {useExpertise} from './Expertise.jsx';
+import {usePartnerOptions} from './Expertise.jsx';
 import React, {useState} from 'react';
 import './partners.css';
 
@@ -15,12 +15,24 @@ const fields=[
 
 ];
 
+function OptionField({field,label,current,items,error}){
+ const active=items?.filter(x=>x.active)||[];
+ return <label>{label}
+   <select key={items?'ready':'loading'} name={field} disabled={!items} defaultValue={current||''}>
+    <option value="">Select {field}…</option>
+    {current&&!active.some(x=>x.name===current)&&<option value={current}>{current}{items?' (archived)':''}</option>}
+    {active.map(x=><option key={x.id} value={x.name}>{x.name}</option>)}
+   </select>
+   {error?<small>{error}</small>:items&&!active.length&&<small>Ask a workspace admin to add options in Settings.</small>}
+ </label>
+}
+
 function Profile({partner,commit,cancel,options}){
  return <form className="pd-form" onSubmit={e=>{
    e.preventDefault();
    const data=Object.fromEntries(new FormData(e.currentTarget));
    for(const k in data)data[k]=data[k].trim();
-   if('expertise' in data&&!data.expertise)data.expertise=null;
+   for(const field of ['expertise','industry'])if(field in data&&!data[field])data[field]=null;
    if(!data.email){
      if(partner.email)data.email=null;
      else delete data.email;
@@ -30,15 +42,8 @@ function Profile({partner,commit,cancel,options}){
    commit(data);
  }}>
  <h3>{partner.id?'Edit partner':'New partner'}</h3>
- <div className="pd-fields">{fields.map(([k,label,type,placeholder])=>k==='expertise'?
-   <label key={k}>Expertise
-    <select key={options.items?'ready':'loading'} name="expertise" disabled={!options.items} defaultValue={partner.expertise||''}>
-     <option value="">Select expertise…</option>
-     {partner.expertise&&!options.items?.some(x=>x.active&&x.name===partner.expertise)&&<option value={partner.expertise}>{partner.expertise}{options.items?' (archived)':''}</option>}
-     {options.items?.filter(x=>x.active).map(x=><option key={x.id} value={x.name}>{x.name}</option>)}
-    </select>
-    {options.error?<small>{options.error}</small>:options.items&&!options.items.some(x=>x.active)&&<small>Ask a workspace admin to add options in Settings.</small>}
-   </label>:
+ <div className="pd-fields">{fields.map(([k,label,type,placeholder])=>options[k]?
+   <OptionField key={k} field={k} label={label} current={partner[k]} {...options[k]}/>:
    <label key={k}>{label}<input name={k} type={type} required={k==='last_name'} pattern={k==='last_name'?'.*\\S.*':undefined}
     placeholder={placeholder} autoFocus={k==='first_name'} defaultValue={k==='last_name'?(partner.last_name??partner.name??''):(partner[k]||'')}/></label>)}</div>
  <div className="pd-actions"><button type="button" className="secondary" onClick={cancel}>Cancel</button><button>Save partner</button></div>
@@ -69,7 +74,9 @@ function Assignment({records,commit,cancel}){
 }
 
 export default function PartnerDirectory({db,org,partners,partner_links,contacts,companies,deals,save,add,update,busy}){
- const options=useExpertise(db,org);
+ const expertise=usePartnerOptions(db,org,'expertise');
+ const industry=usePartnerOptions(db,org,'industry');
+ const options={expertise,industry};
  const [query,search]=useState(''),[filter,show]=useState('all'),[panel,set]=useState(null),[notice,say]=useState('');
  const records={contact_id:contacts,company_id:companies,deal_id:deals};
  const groups=new Map();
