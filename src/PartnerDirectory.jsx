@@ -6,7 +6,8 @@ const title=r=>r?.name||r?.title||[r?.first_name,r?.last_name].filter(Boolean).j
 const date=value=>new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
 const sorted=list=>[...list].sort((a,b)=>title(a).localeCompare(title(b)));
 const fields=[
- ['name','Partner name','text','Full name'],
+ ['first_name','First name','text','First name'],
+ ['last_name','Last name','text','Last name'],
  ['email','Email','email','name@company.com'],
  ['expertise','Expertise','text','e.g. Distribution'],
  ['industry','Industry','text','e.g. Spirits'],
@@ -22,12 +23,14 @@ function Profile({partner,commit,cancel}){
      if(partner.email)data.email=null;
      else delete data.email;
    }
+   data.name=[data.first_name,data.last_name].filter(Boolean).join(' ');
+   data.first_name=data.first_name||null;
    commit(data);
  }}>
  <h3>{partner.id?'Edit partner':'New partner'}</h3>
  <div className="pd-fields">{fields.map(([k,label,type,placeholder])=>
-   <label key={k}>{label}<input name={k} type={type} required={k==='name'} pattern={k==='name'?'.*\\S.*':undefined}
-    placeholder={placeholder} autoFocus={k==='name'} defaultValue={partner[k]||''}/></label>)}</div>
+   <label key={k}>{label}<input name={k} type={type} required={k==='last_name'} pattern={k==='last_name'?'.*\\S.*':undefined}
+    placeholder={placeholder} autoFocus={k==='first_name'} defaultValue={k==='last_name'?(partner.last_name??partner.name??''):(partner[k]||'')}/></label>)}</div>
  <div className="pd-actions"><button type="button" className="secondary" onClick={cancel}>Cancel</button><button>Save partner</button></div>
  </form>
 }
@@ -39,6 +42,8 @@ function Assignment({records,commit,cancel}){
    const data=Object.fromEntries(new FormData(e.currentTarget));
    data.responsibility=data.responsibility.trim();
    if(data.brand)data.brand=data.brand.trim();
+   data.name=[data.first_name,data.last_name].filter(Boolean).join(' ');
+   data.first_name=data.first_name||null;
    commit(data);
  }}>
  <h4>New assignment</h4>
@@ -65,7 +70,7 @@ export default function PartnerDirectory({partners,partner_links,contacts,compan
    const links=(groups.get(p.id)||[]).sort((a,b)=>b.created_at.localeCompare(a.created_at));
    return {p,current:links.filter(l=>!l.ended_at),past:links.filter(l=>l.ended_at)};
  });
- const visible=cards.filter(({p,current})=>(filter==='all'||(filter==='active')===!!current.length)&&fields.some(([k])=>p[k]?.toLowerCase().includes(query.trim().toLowerCase())));
+ const visible=cards.filter(({p,current})=>(filter==='all'||(filter==='active')===!!current.length)&&[p.name,...fields.map(([k])=>p[k])].some(v=>v?.toLowerCase().includes(query.trim().toLowerCase())));
  const cancel=()=>set(null);
  function open(mode,id){say('');set({mode,id})}
  async function commit(action,message){
@@ -96,9 +101,9 @@ export default function PartnerDirectory({partners,partner_links,contacts,compan
    const mode=panel?.id===p.id?panel.mode:null;
    return <article key={p.id} className="pd-card">
     {mode==='edit'?<Profile partner={p} cancel={cancel} commit={v=>commit(()=>update('partners',p.id,v),'Partner saved.')}/>:<>
-    <header><div><h4>{p.name}</h4>{p.email?<a href={'mailto:'+encodeURIComponent(p.email).replace('%40','@')}>{p.email}</a>:<small>Email not added</small>}</div>
+    <header><div><h4>{p.first_name&&<span style={{fontWeight:300}}>{p.first_name} </span>}<strong>{p.last_name??p.name}</strong></h4>{p.email?<a href={'mailto:'+encodeURIComponent(p.email).replace('%40','@')}>{p.email}</a>:<small>Email not added</small>}</div>
     <button className="secondary" type="button" onClick={()=>open('edit',p.id)}>Edit</button></header>
-    <dl>{fields.slice(2).map(([k,label])=>p[k]&&<div key={k}><dt>{label}</dt><dd>{p[k]}</dd></div>)}</dl>
+    <dl>{fields.slice(3).map(([k,label])=>p[k]&&<div key={k}><dt>{label}</dt><dd>{p[k]}</dd></div>)}</dl>
     <div className="pd-foot"><span>{current.length} active</span><button type="button" className="secondary" onClick={()=>open('assign',p.id)}>＋ Assign</button></div>
     {mode==='assign'&&<Assignment records={records} cancel={cancel} commit={v=>commit(()=>add('partner_links',{...v,partner_id:p.id}),'Responsibility assigned.')}/>}
     {current.length>0&&<details><summary>Active assignments ({current.length})</summary><ul>{current.map(assignment)}</ul></details>}
