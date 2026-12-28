@@ -13,7 +13,7 @@ const groups={
  Relationships:['Leads','Prospects','Clients','Network','Investors'],
  Work:['Tasks','Partners','Events','Timeline'],
  Communication:['Campaigns','Inbox','Workflows','Email templates','Email settings'],
- Import:['ListCleaner','Import records','Lost & Found'],
+ Import:['Import records','ListCleaner','Lost & Found'],
  Workspace:['Settings','Glossar','Team','Feature Requests']
 };
 function Icon({title}){

@@ -19,8 +19,9 @@ test('Desktop and mobile menus expose all permitted pages and expand the current
   const {rerender}=render(React.createElement(Menu,props));
   assert.equal(button('Import').getAttribute('aria-expanded'),'true');
   assert.equal(button('ListCleaner').getAttribute('aria-current'),'page');
-  for(const s of ['ListCleaner','Import records','Lost & Found'])fireEvent.click(button(s));
-  assert.deepEqual(clicked,['ListCleaner','Import records','Lost & Found']);
+  assert.deepEqual(Array.from(document.getElementById(button('Import').getAttribute('aria-controls')).querySelectorAll('button'),b=>b.textContent),['Import records','ListCleaner','Lost & Found']);
+  for(const s of ['Import records','ListCleaner','Lost & Found'])fireEvent.click(button(s));
+  assert.deepEqual(clicked,['Import records','ListCleaner','Lost & Found']);
   fireEvent.click(button('Work'));
   assert.equal(button('Import').getAttribute('aria-expanded'),'false');
   assert.ok(button('Partners'));
