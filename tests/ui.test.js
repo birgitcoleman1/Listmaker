@@ -106,3 +106,28 @@ test('board requires a workspace owner on promotion and exposes stage timers',as
  fireEvent.click(screen.getByText('+ Step'));
  assert.ok(screen.getByLabelText('Instructions'));
 });
+
+test('all worksheets match events and preserve sheet identity and duplicate attendance on retry',async()=>{
+ const x=await import('xlsx'),book=x.utils.book_new()
+ x.utils.book_append_sheet(book,x.utils.aoa_to_sheet([['First name','Email'],['Maya','a@example.org']]),'Trade-Show')
+ x.utils.book_append_sheet(book,x.utils.aoa_to_sheet([['Email','Name'],['a@example.org','Maya Chen']]),'Dinner')
+ const db=memoryDb(),calls=[],links=[]
+ db.rpcHandlers.import_contacts=args=>{calls.push(args);return [{row:2,status:args.p_sheet==='Dinner'?'skipped':'success',contact_id:'c'}]}
+ db.from=t=>{assert.equal(t,'contact_events');return {upsert:async(rows,opt)=>{assert.ok(opt.ignoreDuplicates);links.push(rows[0].event_id);return {}}}}
+ render(React.createElement(WorkspaceImport,{db,org:'org',events:[{id:'one',name:'Trade show'},{id:'two',name:'Dinner'}],onImported:async()=>{}}))
+ const file={name:'two.xls',arrayBuffer:async()=>x.write(book,{type:'array',bookType:'xls'})}
+ fireEvent.change(screen.getByLabelText('Spreadsheet'),{target:{files:[file]}})
+ const select=await screen.findByLabelText('Sheet')
+ assert.equal(select.options[2].value,'all')
+ fireEvent.change(select,{target:{value:'all'}})
+ assert.equal(screen.getByLabelText('Event for Trade-Show').value,'one')
+ fireEvent.change(screen.getByLabelText('Duplicate email addresses'),{target:{value:'skip'}})
+ fireEvent.click(screen.getByText('Import reviewed rows'))
+ await screen.findByText(/1 successful · 1 skipped/)
+ assert.deepEqual(links,['one','two'])
+ assert.deepEqual(calls.map(c=>c.p_sheet),['Trade-Show','Dinner'])
+ assert.equal(calls[1].p_rows[0].data.last_name,'Chen')
+ fireEvent.click(screen.getByText('Resume / check import'))
+ await check(()=>assert.equal(calls.length,4))
+ assert.equal(new Set(calls.map(c=>c.p_batch)).size,1)
+})
