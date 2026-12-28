@@ -3,13 +3,13 @@ import {ReportButton} from './BugReports.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {parseCard} from './lib.js';
 import {prepareCardImage,readCard} from './card-reader.js';
-import {saveCapturedContact} from './capture-service.js';
+import {saveCapturedContact,saveInboxContact} from './capture-service.js';
 
 const initial={company:'',first_name:'',last_name:'',email:'',phone:'',job_title:'',category:'B',event_id:'',notes:''};
 const names={A:'Hot lead',B:'Warm lead',C:'Long-term'};
 
 export function CameraIcon(){return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M8 6l1.5-2h5L16 6h3a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2z"/><circle cx="12" cy="12.5" r="3.5"/></svg>}
-export default function CaptureFlow({db,org,events,companies=[],server,onSaved,onClose,onWorkflows,onEventCreated,mode='scan',draft=null,contacts=[]}){
+export default function CaptureFlow({db,org,events,companies=[],server,onSaved,onClose,onWorkflows,onEventCreated,onOpenContact,mode='scan',draft=null,contacts=[]}){
  const[step,setStep]=useState(mode==='manual'?2:1),[values,V]=useState(()=>({...initial,...draft?.values})),[file,F]=useState(null),[preview,PV]=useState(''),[rotation,ROT]=useState(0),[trim,TR]=useState(0),[busy,B]=useState(false),[progress,PR]=useState(0),[status,STATUS]=useState(''),[error,E]=useState(''),[warning,W]=useState(''),[confidence,CONF]=useState(null),[saved,S]=useState(null);
  const [signatureLinks,setLinks]=useState(()=>({LinkedIn:draft?.links?.linkedin||'',WhatsApp:draft?.links?.whatsapp||'',Website:draft?.links?.website||''}))
  const worker=useRef(null),alive=useRef(true),operation=useRef(0),pass=useRef(1),dialog=useRef(null),camera=useRef(null),gallery=useRef(null);
@@ -41,7 +41,7 @@ export default function CaptureFlow({db,org,events,companies=[],server,onSaved,o
  if(draft&&draft.org!==org)throw Error('Reopen this message in its original workspace.')
  if(draft&&(!values.email.trim()||knownAddresses(contacts).has(values.email.trim().toLowerCase())))throw Error('Enter an email address that is not already on a contact.')
  const notes=[values.notes,...Object.entries(signatureLinks).filter(([,v])=>v.trim()).map(([k,v])=>k+' · '+v.trim())].filter(Boolean).join('\n')
- const result=await saveCapturedContact(db,org,{...values,notes},file);S({...result.values,id:result.id});W(result.warning);setStep(3);
+ const result=draft?await saveInboxContact(db,org,{...values,notes}):await saveCapturedContact(db,org,{...values,notes},file);S({...result.values,id:result.id});W(result.warning);setStep(3);
  try{
  const {error}=await db.rpc('save_tree_card',{p_org:org,p_card:{contact_id:result.id,pipeline:'Leads',lane:{A:'hot',B:'warm',C:'long_term'}[values.category],clock:'pause'}});
  if(error)throw error;
@@ -50,7 +50,7 @@ export default function CaptureFlow({db,org,events,companies=[],server,onSaved,o
   try{const {error}=await db.rpc('link_forwarded_message',{p_org:org,p_message:draft.messageId,p_contact:result.id});if(error)throw error}
   catch{W('Contact saved. The forwarded email could not be linked. Check the mailbox migration.')}
  }
- try{await onSaved()}catch{W('Contact saved. Refresh the contact list if it does not appear yet.')}}catch(err){E(err.message||'Contact could not be saved.')}finally{if(alive.current)B(false)}}
+ try{await onSaved()}catch{W('Contact saved. Refresh the contact list if it does not appear yet.')}}catch(err){E(err.message||'Contact could not be saved.');dialog.current?.querySelector('.capture-content')?.scrollTo?.(0,0)}finally{if(alive.current)B(false)}}
  async function createEvent(){if(!eventName.trim()||busy)return;B(true);E('');try{const {data,error}=await db.from('events').insert({organization_id:org,name:eventName.trim(),location:eventLocation.trim()||null,starts_at:eventDate||null}).select('*').single();if(error)throw error;onEventCreated(data);change('event_id',data.id);EO(false);EN('');EL('');ED('');}catch(err){E('Event could not be created: '+err.message)}finally{B(false)}}
  function reset(){S(null);V(initial);F(null);ROT(0);TR(0);CONF(null);E('');W('');EO(false);setStep(1)}
  function keydown(e){if(e.key==='Escape')exit();if(e.key==='Tab'){const nodes=[...dialog.current.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex="0"]')].filter(n=>n.getClientRects().length);const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&(document.activeElement===first||document.activeElement===dialog.current)){e.preventDefault();last?.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus()}}}
@@ -74,7 +74,7 @@ export default function CaptureFlow({db,org,events,companies=[],server,onSaved,o
  <details className="capture-notes"><summary>Notes & card text</summary><label>Contact notes<textarea value={values.notes} onChange={e=>change('notes',e.target.value)}/></label></details>
  </form>:<><div className="saved-mark">✓</div><h3 className="saved-title">{saved?.first_name} is saved</h3><p className="capture-description">{names[saved?.category]}</p><p>Review and approve this contact under Contacts before starting a workflow.</p></>}
  </div>
- {!(busy&&status)&&step===2&&<div className="capture-actions"><button className="capture-primary" type="submit" form="capture-review" disabled={busy||eventOpen}>{busy?'Saving…':'Save contact & continue'}<span>→</span></button><small>{eventOpen?'Create or cancel the new event to continue':'Save for review. No email will be sent.'}</small></div>}
- {step===3&&<div className="capture-actions">{!draft&&<button className="capture-secondary secondary" disabled={busy} onClick={reset}><CameraIcon/>Scan next card</button>}<button className="text-button" disabled={busy} onClick={exit}>Done</button></div>}
+ {!(busy&&status)&&step===2&&<div className="capture-actions"><button className="capture-primary" type="submit" form="capture-review" disabled={busy||eventOpen}>{busy?'Saving…':draft?'Save contact':'Save contact & continue'}<span>→</span></button><small>{eventOpen?'Create or cancel the new event to continue':'Save for review. No email will be sent.'}</small></div>}
+ {step===3&&<div className="capture-actions">{draft&&onOpenContact&&<button type="button" disabled={busy} onClick={()=>onOpenContact(saved.id)}>Open contact</button>}{!draft&&<button className="capture-secondary secondary" disabled={busy} onClick={reset}><CameraIcon/>Scan next card</button>}<button className="text-button" disabled={busy} onClick={exit}>Done</button></div>}
  </section></div>
 }
