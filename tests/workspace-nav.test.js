@@ -26,7 +26,8 @@ test('Desktop and mobile menus expose all permitted pages and expand the current
   assert.ok(button('Partners'));
   const pages=Array.from(document.querySelectorAll('button:not(.nav-heading)'),b=>b.textContent);
   if(mobile)pages.push('Overview','Contacts','Tasks');
-  assert.deepEqual(pages.sort(),Object.keys(lmSections).sort());
+  assert.ok(!pages.includes('Companies'));
+  assert.deepEqual(pages.sort(),Object.keys(lmSections).filter(s=>s!=='Companies').sort());
   rerender(React.createElement(Menu,{...props,page:'Team',canManage:false}));
   assert.equal(button('Workspace').getAttribute('aria-expanded'),'true');
   assert.equal(screen.queryByText('Feature Requests'),null);
