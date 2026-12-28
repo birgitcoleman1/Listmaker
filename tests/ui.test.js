@@ -133,3 +133,19 @@ test('all worksheets retain event choices and separate unapproved rows for share
  assert.ok(draft.items.every(r=>!r.approved))
  assert.notEqual(draft.items[0].id,draft.items[1].id)
 })
+test('Inbox creates a private editable draft only for unknown senders',async()=>{
+ const account={id:'a',organization_id:'org',email:'owner@example.com',verified_at:new Date().toISOString()}
+ const contacts=[{email:'known@example.com'}]
+ const locations=['known','ava'].map((name,i)=>({id:'l'+i,organization_id:'org',account_id:'a',folder:'INBOX',present:true,uid:i+1,message_id:name,email_messages:{id:name,sender_email:name+'@example.com',sender_name:'Ava Smith',direction:'inbound',body:'Private message',created_at:new Date().toISOString()}}))
+ const db=memoryDb({mail_accounts:[account],mail_locations:locations})
+ let draft
+ const inbox=render(React.createElement(MailWorkspace,{db,org:'org',contacts,create:d=>draft=d}))
+ fireEvent.click(await screen.findByRole('button',{name:'Create contact'}))
+ assert.equal(draft.messageId,'ava')
+ inbox.unmount()
+ render(React.createElement(CaptureFlow,{mode:'manual',draft,contacts,org:'org',db,events:[]}))
+ assert.equal(screen.getByLabelText('Email').value,'ava@example.com')
+ assert.equal(screen.getByLabelText('First name *').value,'Ava')
+ assert.equal(screen.getByLabelText('Contact notes').value,'')
+ assert.equal(db.tables.contacts?.length||0,0)
+})

@@ -17,6 +17,7 @@ test('additive import and mailbox migrations preserve history, validate imports,
  await db.exec('reset role');const account=(await db.query('insert into mail_accounts(organization_id,user_id,email) values($1,$2,$3) returning id',[org,owner,'owner@example.com'])).rows[0].id;
  await db.query('insert into mail_credentials values($1,$2)',[account,'encrypted']);await db.query("insert into mail_folders(organization_id,account_id,path) values($1,$2,'INBOX')",[org,account]);
  await db.exec(await fs.readFile(new URL('../supabase/migrations/202612290003_mail_sync.sql',import.meta.url),'utf8'));
+ await db.exec(await fs.readFile(new URL('../supabase/migrations/202612290004_email_contacts.sql',import.meta.url),'utf8'));
  const mid=(await db.query("insert into email_messages(organization_id,mail_account_id,contact_id,direction,subject,status,internet_message_id) values($1,$2,$3,'inbound','Private','received','<one>') returning id",[org,account,cid])).rows[0].id;
  await db.query("insert into mail_locations(organization_id,account_id,folder,uid_validity,uid,message_id) values($1,$2,'INBOX','1',1,$3)",[org,account,mid]);
  const readMail=()=>db.query("select id from contact_communication($1,$2)",[org,cid]);
@@ -38,5 +39,11 @@ test('additive import and mailbox migrations preserve history, validate imports,
  await user(owner);
  for(const person of [cid,second])assert.ok((await db.query("select id from contact_communication($1,$2,'outbound')",[org,person])).rows.some(r=>r.id===group));
  await user(peer);assert.ok(!(await readMail()).rows.some(r=>r.id===group));
+ await db.exec('reset role');
+ const forwarded=(await db.query("insert into email_messages(organization_id,mail_account_id,direction,body,status,internet_message_id) values($1,$2,'inbound','From: second@example.com','received','<forward>') returning id",[org,account])).rows[0].id;
+ const link=()=>db.query('select link_forwarded_message($1,$2,$3)',[org,forwarded,second]);
+ await user(peer);await assert.rejects(link(),/mailbox access/);
+ await user(owner);await link();
+ assert.ok((await db.query("select id from contact_communication($1,$2)",[org,second])).rows.some(r=>r.id===forwarded));
  await db.close();
 });

@@ -82,7 +82,7 @@ export async function handler() {
   const accounts = await data(
     db
       .from("mail_accounts")
-      .select("id,email,user_id,organization_id")
+      .select("*")
       .eq("auto_sync", true)
       .not("verified_at", "is", null),
   );
