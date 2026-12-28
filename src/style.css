@@ -202,4 +202,4 @@ button.bug-float{
 @media(max-width:800px){button.bug-float{bottom:calc(100px + env(safe-area-inset-bottom));right:12px;width:48px;height:48px}.capture-header:has(.bug-icon){gap:6px}.bug-dialog{padding:18px}}
 .contact-tile .tile-partnership{align-items:center;flex-wrap:nowrap;gap:12px}
 .tile-partnership svg{flex:none}
-.contact-tile .tile-partnership b{display:grid;gap:3px;min-width:0;font-size:13px;line-height:1.35}
+.contact-tile .tile-partnership b{display:block;text-wrap:balance;min-width:0;font-size:13px;line-height:1.35}

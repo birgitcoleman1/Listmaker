@@ -29,32 +29,27 @@ import LostAndFound from './LostAndFound.jsx';
 import ListCleaner from './ListCleaner.jsx';
 import './style.css';
 const tileRoles={Leads:'Lead',Prospects:'Prospect',Deals:'Deal',Clients:'Client',Partnerships:'Partnership',Investors:'Investor'};
-function PartnershipRow({names}){
- return <span className="contact-tile-row tile-partnership" title={['Partnership',...names].join(' · ')}>
+function RelationshipRow({roles}){
+ return <span className="contact-tile-row tile-partnership" title={roles.join(' · ')}>
    <svg viewBox="0 0 34 22" width="31" height="20" fill="none" strokeWidth="2.1" aria-hidden="true">
      <circle cx="11" cy="11" r="9" stroke="#246450"/>
      <circle cx="23" cy="11" r="9" stroke="#ad7626"/>
      <path d="M14 2.515 A9 9 0 0 1 19.485 8" stroke="white" strokeWidth="4.8"/>
      <path d="M14 2.515 A9 9 0 0 1 19.485 8" stroke="#246450"/>
    </svg>
-   <b>{names.length?names.map(n=><span key={n}>{n}</span>):'Partnership'}</b>
+   <b>{roles.join(' · ')}</b>
  </span>
 }
 function ContactTile({person,company,attributes=[],busy,onOpen}){
  const {first_name:first,last_name:last,email,job_title:job}=person;
  const name=[first,last].filter(Boolean).join(' ')||email||'Unnamed contact';
- const identified=attributes.filter(a=>a.pipeline==='Partnerships'&&a.lane==='identified');
- const partnershipNames=[...new Set(identified.map(a=>a.brand?.trim()||company?.trim()).filter(Boolean))];
- const subtitle=company&&partnershipNames.includes(company.trim())?job:company||job||((first||last)&&email);
- const groups=Object.keys(tileRoles).map(pipeline=>({
-   role:tileRoles[pipeline], stages:attributes.filter(a=>a.pipeline===pipeline&&!identified.includes(a)).map(a=>a.stage)
- })).filter(group=>group.stages.length);
- return <button type="button" className="contact-tile" onClick={onOpen} disabled={busy} aria-label={'Open '+name}>
+ const roles=Object.keys(tileRoles).filter(p=>attributes.some(a=>a.pipeline===p)).map(p=>tileRoles[p]);
+ const subtitle=company||job||((first||last)&&email);
+ return <button type="button" className="contact-tile" onClick={onOpen} disabled={busy} aria-label={'Open '+name} aria-description={roles.join(', ')||undefined}>
    <span className="contact-tile-name">{first}{first&&last?' ':''}<strong>{last||(!first?name:'')}</strong></span>
    {subtitle&&<span className="contact-tile-subtitle">{subtitle}</span>}
    <span className="contact-tile-attributes">
-     {identified.length>0&&<PartnershipRow names={partnershipNames}/>}
-     {groups.map(({role,stages})=><span className="contact-tile-row" key={role}><span>{role}</span><b>{stages.join(' · ')}</b></span>)}
+     {roles.length>0&&<RelationshipRow roles={roles}/>}
      <span className="contact-tile-row"><span>Review</span><LeadBadge contact={person}/></span>
    </span>
  </button>
@@ -74,26 +69,13 @@ export default function App({client=db,request=fetch,pageFromRoute,onNavigate,co
    if(org&&page==='Contacts') (async()=>{
      const byContact={};
      for(let offset=0;;offset+=500){
-       const {data,error}=await db.from('tree_schedule').select('id,contact_id,pipeline,lane,label').eq('organization_id',org).order('id').range(offset,offset+499);
+       const {data,error}=await db.from('tree_schedule').select('id,contact_id,pipeline,label').eq('organization_id',org).order('id').range(offset,offset+499);
        if(error||!current)return;
        for(const c of data)if(!c.pipeline.startsWith('Campaign · ')){
          const label=c.pipeline==='Leads'?c.label:c.pipeline+' · '+c.label;
-         (byContact[c.contact_id]??=[]).push({label,pipeline:c.pipeline,lane:c.lane,stage:c.label});
+         (byContact[c.contact_id]??=[]).push({label,pipeline:c.pipeline});
        }
        if(data.length<500)break;
-     }
-     const identified=new Map();
-     for(const [id,items] of Object.entries(byContact)){
-       const item=items.find(x=>x.pipeline==='Partnerships'&&x.lane==='identified');
-       if(item)identified.set(id,item);
-     }
-     if(identified.size){
-       for(let offset=0;current;offset+=500){
-         const {data,error}=await db.from('relationships').select('contact_id,brand').eq('organization_id',org).eq('kind','partnership').order('id').range(offset,offset+499);
-         if(error||!current)break;
-         for(const r of data){const item=identified.get(r.contact_id);if(item)item.brand=r.brand}
-         if(data.length<500)break;
-       }
      }
      if(current)setClassifications(byContact);
    })().catch(e=>{if(current)E(e.message)});
