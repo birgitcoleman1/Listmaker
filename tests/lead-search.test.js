@@ -26,8 +26,8 @@ test('search opens a parked row across batches and reads stage history with no w
  const out=new URL('../.qa/search.mjs',import.meta.url);
  await build({stdin:{contents:"export {default as Workbook} from './src/WorkbookReview.jsx'; export {default as History} from './src/TransferHistory.jsx'",resolveDir:process.cwd()},platform:'node',packages:'external',format:'esm',bundle:true,outfile:out.pathname});
  const {Workbook,History}=await import(out.href);
- const data={relationships:roles,cleaner_records:receipts,partners:[],lead_stage_history:[{id:'log',old_stage:'long_term',new_stage:'warm',created_at:'2026-02-01'}]};
- const db={from(table){return {select(){return this},eq(key,value){assert.equal(value,key==='relationship_id'?'lead':'org');return this},order(){return this},limit:async()=>({data:[]}),range:async start=>({data:start?[]:data[table]})}}};
+ const data={tree_schedule:[{...roles[0],pipeline:"Leads",label:"Warm",paused_at:"2026-02-01",entered:"2026-02-01"}],cleaner_records:receipts,partners:[],tree_history:[{id:'log',description:'Long-term → Warm',happened:'2026-02-01'}]};
+ const db={from(table){return {select(){return this},eq(key,value){assert.equal(value,key==='contact_id'?'a':'org');return this},order(){return this},limit:async()=>({data:[]}),range:async start=>({data:start?[]:data[table]})}}};
  const batches=['First','Second'].map((first_name,i)=>({id:first_name,created:i+1,sheets:['Visitors'],items:[{first_name,last_name:'Jones',file:'book.xlsx',sheet:'Visitors',id:'same',row:7,workspace:'Test',type:'Contact',email:'',company:'',original:[],events:'',notes:'',approved:false}]}));
  let writes=0;
  const storage={list:async()=>batches.slice(),save:async()=>writes++,remove:async()=>writes++};

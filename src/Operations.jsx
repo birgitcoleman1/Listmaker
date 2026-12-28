@@ -4,17 +4,17 @@ const Context=createContext(null);
 const name=c=>[c?.first_name,c?.last_name].filter(Boolean).join(' ')||c?.email||c?.name||c?.title||'Unknown';
 const date=d=>d?new Date(d).toLocaleDateString():'—';
 const stages=['long_term','warm','hot','dormant'];
-const choices=list=>list.map(x=><option key={x.id||x} value={x.id||x}>{x.id?name(x):x.replaceAll('_',' ')}</option>);
+const choices=list=>list.map(x=><option key={x.id||x} value={x.id||x}>{x.id?name(x):x==="partnership"?"Network":x.replaceAll('_',' ')}</option>);
 const active=x=>!x.ended_at;
 const assigned=(link,lead,contact)=>link.contact_id===lead.contact_id||
  (link.company_id&&link.company_id===contact?.company_id)||
  (link.brand&&link.brand.trim().toLowerCase()===lead.brand?.trim().toLowerCase());
 const tables={
- Overview:'relationships lead_schedule partner_links partners tasks deals',
+ Overview:'tree_schedule partner_links partners tasks deals',
  Partners:'partners partner_links deals',
  Leads:'partners partner_links lead_schedule tasks deals workflow_enrollments workflows lifecycle_defaults',
  Workflows:'partners workflows lifecycle_rules',
- ListCleaner:'relationships partners activities contact_events partner_links'
+ ListCleaner:'tree_schedule partners activities contact_events partner_links'
 };
 export default function Operations(props){
  const {page,org,db,children}=props;
@@ -86,7 +86,7 @@ export function Credentials({row,reload}){
  const company=companies.find(x=>x.id===contacts.find(c=>c.id===l.contact_id)?.company_id);
  const change=values=>save(async()=>{const res=await update('relationships',l.id,values);if(!res.error)await reload();return res});
  return <><p>{company?.name} {row.brand} · {l.deal_id?'Converted':l.paused?'Paused':'Next transition '+date(l.next_at)} {!l.deal_id&&<button disabled={busy} onClick={()=>change({paused:!l.paused})}>{l.paused?'Resume automation':'Pause automation'}</button>}</p>
- <details key={l.cycle} onToggle={async e=>{expand(e.currentTarget.open);if(e.currentTarget.open){const result=await db.from('lead_stage_history').select('*').eq('relationship_id',l.id).order('created_at');report(result.error?.message||'');set(result.data||[])}}}><summary>History, assignments, tasks and deals</summary>
+ <details key={l.cycle} onToggle={async e=>{expand(e.currentTarget.open);if(e.currentTarget.open){const result=await db.from('lead_stage_history').select('*').eq('relationship_id',l.id).order('created_at');report(result.error?.message||'');set(result.data||[])}}}><summary>History, assignments, tasks</summary>
  {expanded&&<>
  {!l.deal_id&&<>
  {'brand' in row&&<form onSubmit={submit(v=>change({brand:v.brand.trim()||null}))}>
@@ -105,17 +105,14 @@ export function Credentials({row,reload}){
  {t.lead_cycle&&<form onSubmit={submit(row=>save(()=>update('tasks',t.id,{...row,due_at:row.due_at?new Date(row.due_at+'T17:00').toISOString():null})))}>
  <input name="notes" placeholder="Opportunity evaluation" defaultValue={t.notes}/><input name="responsible_person" placeholder="Responsible person" defaultValue={t.responsible_person}/><input name="next_action" placeholder="Next action" defaultValue={t.next_action}/><input type="date" name="due_at" defaultValue={t.due_at?.slice(0,10)}/><button>Save plan</button></form>}
  {t.status!=='done'&&<button onClick={()=>save(()=>update('tasks',t.id,{status:'done'}))}>Complete</button>}</article>)}
- {!l.deal_id&&!deals.some(linked)&&<p>To convert, first create a deal in Deals with this contact and its company.</p>}
- {deals.filter(linked).map(d=><p key={d.id}>{d.title} · {d.stage} {!l.deal_id&&<button disabled={busy} onClick={()=>change({deal_id:d.id})}>Convert to this deal</button>}</p>)}
  </>}
  </details></>
 }
 export function useRefresh(){return useContext(Context)?.refresh}
 function Priorities(){
- const {lead_schedule,relationships,contacts,partner_links,partners,tasks,go,deals,companies}=useContext(Context);
+ const {tree_schedule:relationships,contacts,partner_links,partners,tasks,go,deals,companies}=useContext(Context);
  const people=new Map(contacts.map(c=>[c.id,c]));
- const byId=new Map(relationships.map(r=>[r.id,r]));
- const all=lead_schedule.filter(l=>!l.deal_id&&people.has(l.contact_id)).map(l=>({...l,brand:byId.get(l.id)?.brand}));
+ const all=relationships.filter(r=>r.pipeline==='Leads'&&people.has(r.contact_id)).map(r=>({...r,paused:!!r.paused_at,stage:r.lane,next_at:r.due}));
  const leads=all.filter(l=>!l.paused);
  const hot=leads.filter(l=>l.stage==='hot');
  const unclassified=contacts.filter(c=>!relationships.some(r=>r.contact_id===c.id));
@@ -127,25 +124,24 @@ function Priorities(){
  for(const l of all)if(brands.has(l.brand?.trim().toLowerCase()))assignedIds.add(l.contact_id);
  const pending=tasks.filter(t=>t.status!=='done'&&assignedIds.has(t.contact_id));
  const groups=[
- ['Hot · needs action',hot.filter(l=>!tasks.some(t=>t.lead_cycle===l.cycle&&t.status==='done')),'Leads'],
- ['Hot · no partner',hot.filter(l=>!assignedIds.has(l.contact_id)),'Partners'],
+ ['Hot · needs action',hot.filter(l=>!tasks.some(t=>t.contact_id===l.contact_id&&t.status==='done')),'Leads'],
  ['Overdue',tasks.filter(t=>t.status!=='done'&&t.due_at&&Date.parse(t.due_at)<Date.now()),'Tasks'],
  ['Transitions within 30 days',leads.filter(l=>l.next_at&&Date.parse(l.next_at)<=Date.now()+30*86400000),'Leads'],
  ['Warm · qualification',leads.filter(l=>l.stage==='warm'),'Leads'],
- ['Active deals',deals.filter(d=>!['won','lost'].includes(d.stage)),'Deals'],
+ ['Prospects',relationships.filter(c=>c.pipeline==='Prospects'&&people.has(c.contact_id)),'Prospects'],
  ['Paused leads',all.filter(l=>l.paused),'Leads'],
  ['Dormant',all.filter(l=>l.stage==='dormant'),'Leads'],
  ['Open tasks for assigned contacts',pending,'Tasks'],
  ['Partner responsibilities',partner_links.filter(active),'Partners'],
  ['Unclassified',unclassified,'ListCleaner']];
  return <section className="panel"><h3>Relationship priorities</h3>
- <p>{['lead','client','partnership','investor'].map(k=>k+' · '+relationships.filter(x=>x.kind===k&&!x.deal_id&&people.has(x.contact_id)).length).join('　')}</p>
+ <p>{['Leads','Prospects','Clients','Network','Investors'].map(k=>k+' · '+relationships.filter(x=>x.pipeline===k&&people.has(x.contact_id)).length).join('　')}</p>
  {groups.map(([title,list,page])=><details key={title}><summary>{title} ({list.length})</summary>
  {list.slice(0,10).map(x=><p key={x.id}>{x.partner_id?name(partners.find(p=>p.id===x.partner_id))+' · '+(x.brand||name(people.get(x.contact_id)||companies.find(c=>c.id===x.company_id)||deals.find(d=>d.id===x.deal_id)))+' · '+x.responsibility:name(people.get(x.contact_id)||x)} {x.contact_id&&x.title} {x.due_at&&date(x.due_at)} {x.next_at&&date(x.next_at)}</p>)}
  <button onClick={()=>go(page)}>Open {page}</button></details>)}</section>
 }
 function Review(){
- const {contacts,companies,events,relationships,partners,activities,contact_events,partner_links,save,add,busy}=useContext(Context);
+ const {contacts,companies,events,tree_schedule:relationships,partners,activities,contact_events,partner_links,save,add,busy}=useContext(Context);
  const [id,pick]=useState('');
  const available=contacts.filter(c=>!relationships.some(r=>r.contact_id===c.id));
  const c=available.find(x=>x.id===id);
@@ -159,7 +155,7 @@ function Review(){
  return <details className="panel"><summary>Review matched CRM contacts ({available.length} unclassified)</summary>
  <p>Suggestions use saved notes and activity. Imported leads stay paused until resumed in Leads.</p>
  <button onClick={()=>save(async()=>({}))}>Refresh suggestions</button><select value={id} onChange={e=>pick(e.target.value)}><option value="">Choose contact</option>{choices(available)}</select>
- {c&&<div key={id}><p>{company?.name} · {c.email} · Suggested {kind}</p>
+ {c&&<div key={id}><p>{company?.name} · {c.email} · Suggested {kind==="partnership"?"Network":kind}</p>
  {log.slice(0,5).map(x=><p key={x.id}>{date(x.created_at)} · {x.description}</p>)}
  {match&&<button disabled={busy} onClick={()=>save(()=>add('partner_links',{partner_id:match.id,contact_id:id,responsibility:'Industry follow-up'}))}>Approve industry match · {match.name}</button>}
  {event&&<button disabled={busy} onClick={()=>save(()=>add('contact_events',{contact_id:id,event_id:event.id}))}>Approve event · {event.name}</button>}

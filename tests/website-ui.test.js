@@ -72,8 +72,11 @@ test('edit a routed contact, cancel deletion, then confirm removal',async()=>{
  await wait(()=>assert.ok(screen.getByText('Contact restored.')));
  await click('Active contacts');
  await click('Open Maria Chen');
+ await wait(()=>assert.ok(screen.getByText(/Keep this note/)));
+ assert.equal(screen.queryByText(/Keep this email/),null);
+ fireEvent.click(Array.from(screen.getByRole('dialog').querySelectorAll('button')).find(b=>b.textContent==='Communication'));
  await wait(()=>assert.ok(screen.getByText(/Keep this email/)));
- assert.ok(screen.getByText(/Keep this note/));
+ assert.equal(screen.queryByText(/Keep this note/),null);
 });
 
 test('lead review requires confirmation and never starts a workflow by itself',async()=>{
@@ -81,19 +84,19 @@ test('lead review requires confirmation and never starts a workflow by itself',a
  db.tables.contacts[0].lead_status='imported';
  show('/lm/contacts',db);
  const click=async name=>{const b=await screen.findByRole('button',{name});fireEvent.click(b)};
- await click('Imported (1)');
+ await click('Needs review (1)');
  await click('Open Maya Chen');
- const start=()=>screen.getByRole('button',{name:'Start category workflow'});
+ const start=()=>screen.getByRole('button',{name:'Start workflow'});
  await wait(()=>assert.ok(start().disabled));
- await click('Mark as Cleaned');
+ await click('Mark as Reviewed');
  assert.ok(start().disabled);
- await click('Confirm Cleaned');
+ await click('Confirm Reviewed');
  await wait(()=>assert.equal(start().disabled,false));
  assert.equal(db.tables.workflow_enrollments.length,0);
  await click('Close contact');
- await click('Cleaned (1)');
+ await click('Reviewed (1)');
  await click('Open Maya Chen');
- await click('Return to Imported');
+ await click('Return to Needs review');
  await click('Confirm return');
  await wait(()=>assert.ok(start().disabled));
 });

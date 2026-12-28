@@ -10,11 +10,11 @@ const paths={
  Workspace:'M3 6h5m4 0h9 M3 12h11m4 0h3 M3 18h3m4 0h11 M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M10 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0'
 };
 const groups={
- Relationships:['Leads','Prospects','Deals','Clients','Companies','Partnerships','Investors'],
+ Relationships:['Leads','Prospects','Clients','Companies','Network','Investors'],
  Work:['Tasks','Partners','Events','Timeline'],
  Communication:['Campaigns','Inbox','Workflows','Email templates','Email settings'],
  Import:['ListCleaner','Import records','Lost & Found'],
- Workspace:['Settings','Categories','Team','Feature Requests']
+ Workspace:['Settings','Glossar','Team','Feature Requests']
 };
 function Icon({title}){
  return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={paths[title]}/></svg>;

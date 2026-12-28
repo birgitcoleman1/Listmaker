@@ -19,31 +19,31 @@ function History({db,id}){
  const [log,set]=useState(null),[error,fail]=useState('');
  useEffect(()=>{
   let current=true;
-  pages(()=>db.from('lead_stage_history').select('id,old_stage,new_stage,created_at').eq('relationship_id',id)
-   .order('created_at',{ascending:false}).order('id')).then(rows=>{if(current)set(rows)}).catch(e=>{if(current)fail(e.message)});
+  pages(()=>db.from('tree_history').select('id,happened,description').eq('contact_id',id)
+   .order('happened',{ascending:false}).order('id')).then(rows=>{if(current)set(rows)}).catch(e=>{if(current)fail(e.message)});
   return ()=>{current=false};
  },[db,id]);
  if(error)return <p role="alert">{error}</p>;
  if(!log)return <p>Loading stage history…</p>;
- return log.length?<ol>{log.map(h=><li key={h.id}>{date(h.created_at)} · {h.old_stage?labels[h.old_stage]+' → ':''}{labels[h.new_stage]}</li>)}</ol>:<p>No stage changes recorded.</p>;
+ return log.length?<ol>{log.map(h=><li key={h.id}>{date(h.happened)} · {h.description?.replace(/partnerships?/gi,"Network").replace(/\bdeals?\b/gi,"Stage")}</li>)}</ol>:<p>No stage changes recorded.</p>;
 }
 function Result({item,db,onNavigate,openParked,locked}){
  const [expanded,toggle]=useState(false);
  const {person:c,batch,company,lead,roles,status,sources}=item;
  const name=[c.first_name,c.last_name].filter(Boolean).join(' ')||c.email||company||c.type||'Unnamed row';
- const stages=roles.map(r=>r.kind==='lead'?('Lead · '+labels[r.stage]+(r.deal_id?' · Converted':r.paused?' · Paused':'')):labels[r.kind]).join(' / ');
+ const stages=roles.map(r=>r.pipeline+' · '+r.label+(r.paused?' · Paused':'')).join(' / ');
  return <article>
   <strong>{name}</strong> {company&&company!==name&&' · '+company}
   <div>{[c.email,c.phone].filter(Boolean).join(' · ')}</div>
-  <p>{batch?'Parked · ':''}{status}{!batch&&' · '+(c.lead_status==='cleaned'?'Cleaned':c.lead_status==='imported'?'Imported':'Cleaning status unknown')}</p>
+  <p>{batch?'Parked · ':''}{status}{!batch&&' · '+(c.lead_status==='cleaned'?'Reviewed':c.lead_status==='imported'?'Needs review':'Cleaning status unknown')}</p>
   {batch?<><p>{source(c)} · {date(batch.created)}</p><p>{c.why||c.warning}</p>
     <button type="button" disabled={locked} onClick={()=>openParked(batch,c)}>Show parked row</button></>:
    <><p>{stages||'No relationship classification'} {lead?.brand}</p>
-    {lead&&<p>Entered {labels[lead.stage]} on {date(lead.stage_entered_at)}</p>}
+    {lead&&<p>Entered {lead.label} on {date(lead.stage_entered_at)}</p>}
     {sources.map(s=><p key={s.fingerprint}>Transferred {date(s.created_at)} · {source(s)} {s.status&&' · Original status '+s.status}</p>)}
     <button type="button" className="secondary" onClick={()=>onNavigate('Contacts',c.id)}>Open contact</button>
     {lead&&<button type="button" aria-expanded={expanded} onClick={()=>toggle(!expanded)}>{expanded?'Hide stage history':'Show stage history'}</button>}
-    {expanded&&lead&&<History key={lead.id} db={db} id={lead.id}/>}
+    {expanded&&lead&&<History key={lead.id} db={db} id={c.id}/>}
    </>}
  </article>;
 }
@@ -55,8 +55,8 @@ export default function LeadSearch({db,org,contacts,companies,receipts,parked,op
   if(!active)return;
   let current=true;
   set(null);fail('');
-  pages(()=>db.from('relationships').select('*').eq('organization_id',org).order('id'))
-   .then(data=>{if(current)set(data)}).catch(e=>{if(current)fail(e.message)});
+  pages(()=>db.from('tree_schedule').select('*').eq('organization_id',org).order('id'))
+   .then(data=>{if(current)set(data.map(r=>({...r,kind:r.pipeline==='Leads'?'lead':r.pipeline,stage:r.label,paused:!!r.paused_at,stage_entered_at:r.entered})))}).catch(e=>{if(current)fail(e.message)});
   return ()=>{current=false};
  },[active,org,db,contacts,receipts]);
  const index=useMemo(()=>active&&roles?searchIndex(contacts.filter(c=>!c.organization_id||c.organization_id===org),companies.filter(c=>!c.organization_id||c.organization_id===org),receipts,parked(),roles):[],[active,org,contacts,companies,receipts,parked,roles]);

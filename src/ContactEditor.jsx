@@ -5,11 +5,11 @@ import React,{useState} from 'react';
 const fields = {
  first_name:'First name', last_name:'Last name', email:'Email', phone:'Phone',
  job_title:'Job title', additional_emails:'Additional emails', location:'Location',
- source:'Source', outreach_status:'Outreach status', relationship_status:'Relationship status',
- partner_referrals:'Partner referrals', scope_of_work:'Scope of work', notes:'Notes'
+ source:'Source', outreach_status:'Outreach status', relationship_status:'Original relationship notes',
+ partner_referrals:'Original referral notes', scope_of_work:'Scope of work', notes:'Notes'
 };
 
-export default function ContactEditor({contact,companies,db,org,onDone,busy,stop,embedded=false,compact=false}){
+export default function ContactEditor({contact,companies,db,org,onDone,busy,stop,embedded=false,compact=false,deleteOnly=false}){
  const [mode,setMode]=useState('view');
  const [pending,setPending]=useState(false);
  const [error,setError]=useState('');
@@ -51,6 +51,7 @@ export default function ContactEditor({contact,companies,db,org,onDone,busy,stop
  }
  const cancel=<button type="button" className="secondary" disabled={pending} onClick={()=>change('view')}>Cancel</button>;
  const alert=error&&<p role="alert" className="error">{error}</p>;
+ if(deleteOnly&&mode!=='delete')return <div className="contact-controls"><button type="button" className="contact-delete" disabled={disabled} onClick={()=>change('delete')}>Delete contact</button></div>
  if(mode==='delete')return <div>
   <p>Move <strong>{[contact.first_name,contact.last_name].filter(Boolean).join(' ')||contact.email||'this contact'}</strong> to Deleted contacts? Emails, notes and linked records will stay available. Active follow-ups will stop. You can restore this contact later.</p>
   {alert}<div className="contact-controls">{cancel}<button disabled={disabled} className="contact-delete" onClick={()=>commit(null)}>Confirm deletion</button></div>
@@ -73,7 +74,7 @@ export default function ContactEditor({contact,companies,db,org,onDone,busy,stop
  </form>;
  return <>
   {compact&&!contact.deleted&&<><div className="contact-identity">{[contact.job_title,companies.find(c=>c.id===contact.company_id)?.name].filter(Boolean).join(' · ')}<div>{[contact.email,contact.phone].filter(Boolean).join(' · ')}</div></div><button aria-label="Edit contact" disabled={disabled} onClick={()=>change('edit')}>Edit</button></>}
-  {compact&&!contact.deleted?<details className="card-extra"><summary>Contact details</summary>{Object.entries(fields).slice(5).map(([k,label])=>contact[k]&&<p key={k}><strong>{label}</strong> {Array.isArray(contact[k])?contact[k].join(', '):String(contact[k])}</p>)}<button className="contact-delete" disabled={disabled} onClick={()=>change('delete')}>Delete contact</button></details>:<>
+  {compact&&!contact.deleted?<details className="card-extra"><summary>Contact details</summary>{Object.entries(fields).slice(5).map(([k,label])=>contact[k]&&<p key={k}><strong>{label}</strong> {Array.isArray(contact[k])?contact[k].join(', '):String(contact[k])}</p>)}</details>:<>
   {contact.deleted?<><p>Deleted contact. Restoring will not restart workflows.</p>{alert}<button disabled={disabled} onClick={()=>commit(null)}>Restore contact</button></>:<div className="contact-controls"><button disabled={disabled} onClick={()=>change('edit')}>Edit contact</button>{!embedded&&<button className="contact-delete" disabled={disabled} onClick={()=>change('delete')}>Delete contact</button>}</div>}
   <p>{[contact.job_title,companies.find(c=>c.id===contact.company_id)?.name].filter(Boolean).join(' · ')}</p>
   {Object.entries(fields).slice(2).map(([key,label])=>{

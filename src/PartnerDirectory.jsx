@@ -2,7 +2,7 @@ import {usePartnerOptions} from './Expertise.jsx';
 import React, {useState} from 'react';
 import './partners.css';
 
-const kinds={contact_id:'Contact',company_id:'Company',deal_id:'Deal',brand:'Brand'};
+const kinds={contact_id:'Contact',company_id:'Company',deal_id:'Historical record',brand:'Brand'};
 const title=r=>r?.name||r?.title||[r?.first_name,r?.last_name].filter(Boolean).join(' ')||r?.email||'Unavailable record';
 const date=value=>new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
 const sorted=list=>[...list].sort((a,b)=>title(a).localeCompare(title(b)));
@@ -63,7 +63,7 @@ function Assignment({records,commit,cancel}){
  }}>
  <h4>New assignment</h4>
  <div className="pd-fields">
- <label>Assign to<select value={target} onChange={e=>choose(e.target.value)}>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+ <label>Assign to<select value={target} onChange={e=>choose(e.target.value)}>{Object.entries(kinds).filter(([k])=>k!=="deal_id").map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
  <label>{kinds[target]}{target==='brand'?<input name="brand" required pattern={'.*\\S.*'}/>:<select key={target} name={target} required>
  <option value="">Choose {kinds[target].toLowerCase()}…</option>
  {sorted(records[target]).map(r=><option key={r.id} value={r.id}>{title(r)}{target==='contact_id'&&r.email&&r.email!==title(r)?' · '+r.email:''}</option>)}
@@ -114,7 +114,7 @@ export default function PartnerDirectory({db,org,partners,partner_links,contacts
  {partners.length>0&&<div className="pd-tools">
  <input type="search" aria-label="Search partners" placeholder="Search name, email, expertise or industry" value={query} onChange={e=>search(e.target.value)}/>
  <select aria-label="Filter by assignment" value={filter} onChange={e=>show(e.target.value)}><option value="all">All partners</option><option value="active">With assignments</option><option value="free">Unassigned</option></select></div>}
- {!visible.length&&panel?.mode!=='new'&&<div className="panel">{partners.length?'No matching partners.':'Add your first partner to assign contacts, companies, deals or brands.'}</div>}
+ {!visible.length&&panel?.mode!=='new'&&<div className="panel">{partners.length?'No matching partners.':'Add your first partner to assign contacts, companies or brands.'}</div>}
  <div className="pd-cards">{visible.map(({p,current,past})=>{
    const mode=panel?.id===p.id?panel.mode:null;
    return <article key={p.id} className="pd-card">

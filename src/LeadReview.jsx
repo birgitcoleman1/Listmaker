@@ -2,7 +2,7 @@ import React,{useState} from 'react';
 
 export const isClean=c=>c?.lead_status==='cleaned';
 export function LeadBadge({contact}){
- return <span className={'lead-status '+(isClean(contact)?'cleaned':'')}>{isClean(contact)?'Cleaned':'Imported'}</span>;
+ return <span className={'lead-status '+(isClean(contact)?'cleaned':'')}>{isClean(contact)?'Reviewed':'Needs review'}</span>;
 }
 export function LeadReview({db,org,contact,onSaved}){
  const [confirm,set]=useState(false),[busy,wait]=useState(false),[error,warn]=useState('');
@@ -27,9 +27,9 @@ export function LeadReview({db,org,contact,onSaved}){
   <LeadBadge contact={contact}/>
   {!contact.lead_status?<p>Workflow access is locked until the lead review SQL is installed.</p>:<>
    <p>{clean?'Eligible for workflows. Editing this card resets approval and stops pending follow-ups.':'Workflows are locked until you review and approve this contact.'}</p>
-   {confirm?<><p>{clean?'Stop pending workflow steps and return this lead to Imported?':'Confirm the name, company and email are correct. Approval does not start a workflow.'}</p>
-    <button disabled={busy} onClick={save}>{clean?'Confirm return':'Confirm Cleaned'}</button>{' '}
-    <button disabled={busy} className="secondary" onClick={()=>set(false)}>Cancel</button></>:<button className="secondary" onClick={()=>set(true)}>{clean?'Return to Imported':'Mark as Cleaned'}</button>}
+   {confirm?<><p>{clean?'Stop pending workflow steps and return this lead to Needs review?':'Confirm the name, company and email are correct. Approval does not start a workflow.'}</p>
+    <button disabled={busy} onClick={save}>{clean?'Confirm return':'Confirm Reviewed'}</button>{' '}
+    <button disabled={busy} className="secondary" onClick={()=>set(false)}>Cancel</button></>:<button className="secondary" onClick={()=>set(true)}>{clean?'Return to Needs review':'Mark as Reviewed'}</button>}
   </>}
   {error&&<p role="alert">{error}</p>}
  </section>;

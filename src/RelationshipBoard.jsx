@@ -1,6 +1,6 @@
 import {Credentials,useRefresh} from './Operations.jsx';
 import React,{useState,useEffect} from 'react';
-const kinds={Leads:'lead',Clients:'client',Partnerships:'partnership',Investors:'investor'};
+const kinds={Leads:'lead',Clients:'client',Network:'partnership',Investors:'investor'};
 const stages={long_term:'Long-term',warm:'Warm',hot:'Hot',dormant:'Dormant'};
 export default function RelationshipBoard({db,org,page,contacts}){
  const [query,search]=useState(''),[limit,show]=useState(25);

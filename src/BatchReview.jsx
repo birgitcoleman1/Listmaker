@@ -43,7 +43,7 @@ export default function BatchReview({db,org,b,available,onSaved}){
  async function read(){
  const ids=new Set();
  for(let i=0;;i+=500){
- const {data,error}=await db.from('relationships').select('id,contact_id').eq('organization_id',org).order('id').range(i,i+499);
+ const {data,error}=await db.from('tree_schedule').select('id,contact_id').eq('organization_id',org).order('id').range(i,i+499);
  if(error)throw error;
  data.forEach(x=>ids.add(x.contact_id));
  if(data.length<500)break;

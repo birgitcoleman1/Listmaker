@@ -152,3 +152,7 @@
 .contact-status .associate-control>b{display:block;margin-bottom:.35rem;font-size:.9rem}
 .contact-status .tree-bar{margin:.2rem 0}
 .contact-classification>.tree-bar{border-bottom:1px solid #dae5de}
+.glossary article{display:grid;grid-template-columns:minmax(9rem,28%) 1fr;gap:1rem;padding:.8rem 0;border-bottom:1px solid #dae5db}
+.glossary article p{margin:0}
+.glossary h3{margin-top:2rem}
+@media(max-width:540px){.glossary article{grid-template-columns:1fr;gap:.3rem}}

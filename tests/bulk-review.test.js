@@ -18,6 +18,7 @@ test('404-row replay and preview are separate from classification approval',asyn
  assert.equal(fn,'replay_cleaner_transfer');assert.equal(args.p_expected,404);replays++;
  return {data:{imported:0,skipped:404}};
  },from:t=>{
+ if(t==='tree_schedule')return {select:()=>({eq:()=>({order:()=>({range:async()=>({data:[]})})})})};
  assert.equal(t,'relationships');
  return {select:()=>({eq:()=>({order:()=>({range:async()=>({data:[]})})})}),insert:rows=>{sent=rows;return {select:async()=>({data:rows})}}};
  }};

@@ -22,7 +22,6 @@ const fields = [
   "history",
   "status",
   "task",
-  "deal",
   "notes",
 ];
 const name = (x) =>
@@ -309,7 +308,6 @@ export default function WorkbookReview({
     Matches: (r) => r.matches.length > 0,
     Warnings: (r) => !!r.warning,
     Tasks: (r) => !!r.task,
-    Deals: (r) => !!r.deal,
     "Other workspace": (r) => workspace !== r.workspace,
     ...Object.fromEntries(
       types
@@ -473,6 +471,7 @@ export default function WorkbookReview({
           p_org: org,
           p_rows: group.map(({ matches, ...r }) => ({
             ...r,
+            createDeal:false,
             parkingRelease: batchId,
           })),
         });
@@ -776,7 +775,7 @@ export default function WorkbookReview({
             Move all ready records from {items[0].file} to <strong>{workspace}</strong>,
             including {approved.filter(r => r.fillId).length} email updates,{" "}
             {approved.filter(r => r.queuedLost).length} Lost &amp; Found entries,
-            listed events and selected tasks or deals. No outreach will start.
+            listed events and selected tasks. No outreach will start.
             {" "}{unresolved.length} records will stay parked.
           </p>
           <div className="contact-controls">
@@ -942,7 +941,6 @@ export default function WorkbookReview({
                             "history",
                             "notes",
                             "task",
-                            "deal",
                             "relationship",
                           ].includes(k) ? (
                             <textarea
@@ -1004,7 +1002,6 @@ export default function WorkbookReview({
                     )}
                     {canClassify&&r.type==="Contact"&&!r.fillId&&<WorkbookClassification row={r} {...{change,partners,companies,events}}/>}
                     {r.task&&r.type==="Contact"&&<ReviewOption title="Assign to a shared task" hint={r.task} checked={!!r.createTask} onChange={e=>change(r,{createTask:e.target.checked})}/>}
-                    {r.deal&&["Contact","Company"].includes(r.type)&&<ReviewOption title="Create deal" hint={r.deal} checked={!!r.createDeal} onChange={e=>change(r,{createDeal:e.target.checked})}/>}
                     {r.type==="Contact"&&linked&&<div className="linked-editor">
                       <strong>Existing contact · {name(linked)}</strong>
                       <p>Edit the saved contact below. The workbook row stays parked for transfer.</p>
