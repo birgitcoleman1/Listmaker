@@ -153,7 +153,6 @@ export default function App({client=db,request=fetch,pageFromRoute,onNavigate,co
  <button aria-current={page==='Overview'&&!mobileMenu?'page':undefined} onClick={()=>go('Overview')}><span aria-hidden="true">⌂</span>Home</button>
  <button aria-current={page==='Contacts'&&!mobileMenu?'page':undefined} onClick={()=>go('Contacts')}><span aria-hidden="true">◎</span>Contacts</button>
  <button className="mobile-scan" aria-label="Scan a business card" disabled={!org||busy} onClick={()=>openCapture()}><CameraIcon/><span>Scan</span></button>
- <button aria-current={page==='Tasks'&&!mobileMenu?'page':undefined} onClick={()=>go('Tasks')}><span aria-hidden="true">✓</span>Tasks</button>
  <button aria-expanded={mobileMenu} aria-controls="mobile-more" onClick={()=>MM(!mobileMenu)}><span aria-hidden="true">☰</span>More</button>
  </nav>
  {mobileMenu&&<section className="mobile-more" id="mobile-more" aria-label="More navigation"><header><h2>Your workspace</h2><button className="secondary" aria-label="Close more navigation" onClick={()=>MM(false)}>✕</button></header><label>Workspace<select value={org} onChange={e=>{O(e.target.value);MM(false)}}><option value="">Choose workspace</option>{orgs.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></label><WorkspaceNav mobile {...{page,go,canManage}}/>{tooltipSetting}<button className="secondary" onClick={()=>run(()=>db.auth.signOut())}>Sign out</button></section>}

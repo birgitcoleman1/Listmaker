@@ -77,7 +77,7 @@ export default function SharedTasks({db,org,contact,contacts=[],go,onNavigate,co
  {g.pending.length>1&&<small>Changing this assignment moves all {g.pending.length} open entries together.</small>}
  {g.pending.map(t=><small key={t.id}>{t.title}{t.due_at?' · '+new Date(t.due_at).toLocaleDateString():''}</small>)}</div>)}
  {available.length>0&&<Assignment key={revision} options={available} submit={id=>assign(contact.id,id)}/>}
- </fieldset><a href="/lm/tasks" onClick={e=>{if(e.metaKey||e.ctrlKey)return;e.preventDefault();go('Tasks')}}>Manage tasks in Work → Tasks</a></section>;
+ </fieldset><a href="/lm/tasks" onClick={e=>{if(e.metaKey||e.ctrlKey)return;e.preventDefault();go('Tasks')}}>Manage tasks</a></section>;
  const visible=(current?.all||[]).filter(t=>(filter==='all'||(filter==='active'?t.status!=='done':filter==='late'?overdue(t):t.status==='done'))&&[label(people.get(t.contact_id)),people.get(t.contact_id)?.email,t.title,t.notes].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
  return <section className="panel st"><div className="st-line"><h3>Shared tasks</h3><button disabled={!data.installed||busy} onClick={()=>edit({})}>+ New task</button></div>
  <p>Choose a task to see its contacts. Each contact keeps its own notes, deadline and progress.</p>{status}

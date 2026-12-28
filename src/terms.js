@@ -41,7 +41,7 @@ export const terms = {
   Autopilot:
     "Manual waits for you. Assisted suggests a move. Automatic moves when allowed.",
   Campaign: "A separate outreach board with its own stages.",
-  Task: "A shared action created under Work → Tasks and assigned to contacts.",
+  Task: "A shared action assigned to contacts. Use Manage tasks on a contact card to create one.",
   Expertise: "A Partner’s specialty, selected from workspace settings.",
   Industry: "A business sector defined in workspace settings.",
   ListCleaner: "Review and transfer imported records into Contacts.",
