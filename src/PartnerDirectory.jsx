@@ -1,3 +1,4 @@
+import {useExpertise} from './Expertise.jsx';
 import React, {useState} from 'react';
 import './partners.css';
 
@@ -11,14 +12,15 @@ const fields=[
  ['email','Email','email','name@company.com'],
  ['expertise','Expertise','text','e.g. Distribution'],
  ['industry','Industry','text','e.g. Spirits'],
- ['geography','Region','text','e.g. North America']
+
 ];
 
-function Profile({partner,commit,cancel}){
+function Profile({partner,commit,cancel,options}){
  return <form className="pd-form" onSubmit={e=>{
    e.preventDefault();
    const data=Object.fromEntries(new FormData(e.currentTarget));
    for(const k in data)data[k]=data[k].trim();
+   if('expertise' in data&&!data.expertise)data.expertise=null;
    if(!data.email){
      if(partner.email)data.email=null;
      else delete data.email;
@@ -28,7 +30,15 @@ function Profile({partner,commit,cancel}){
    commit(data);
  }}>
  <h3>{partner.id?'Edit partner':'New partner'}</h3>
- <div className="pd-fields">{fields.map(([k,label,type,placeholder])=>
+ <div className="pd-fields">{fields.map(([k,label,type,placeholder])=>k==='expertise'?
+   <label key={k}>Expertise
+    <select key={options.items?'ready':'loading'} name="expertise" disabled={!options.items} defaultValue={partner.expertise||''}>
+     <option value="">Select expertise…</option>
+     {partner.expertise&&!options.items?.some(x=>x.active&&x.name===partner.expertise)&&<option value={partner.expertise}>{partner.expertise}{options.items?' (archived)':''}</option>}
+     {options.items?.filter(x=>x.active).map(x=><option key={x.id} value={x.name}>{x.name}</option>)}
+    </select>
+    {options.error?<small>{options.error}</small>:options.items&&!options.items.some(x=>x.active)&&<small>Ask a workspace admin to add options in Settings.</small>}
+   </label>:
    <label key={k}>{label}<input name={k} type={type} required={k==='last_name'} pattern={k==='last_name'?'.*\\S.*':undefined}
     placeholder={placeholder} autoFocus={k==='first_name'} defaultValue={k==='last_name'?(partner.last_name??partner.name??''):(partner[k]||'')}/></label>)}</div>
  <div className="pd-actions"><button type="button" className="secondary" onClick={cancel}>Cancel</button><button>Save partner</button></div>
@@ -58,7 +68,8 @@ function Assignment({records,commit,cancel}){
  </form>
 }
 
-export default function PartnerDirectory({partners,partner_links,contacts,companies,deals,save,add,update,busy}){
+export default function PartnerDirectory({db,org,partners,partner_links,contacts,companies,deals,save,add,update,busy}){
+ const options=useExpertise(db,org);
  const [query,search]=useState(''),[filter,show]=useState('all'),[panel,set]=useState(null),[notice,say]=useState('');
  const records={contact_id:contacts,company_id:companies,deal_id:deals};
  const groups=new Map();
@@ -90,17 +101,17 @@ export default function PartnerDirectory({partners,partner_links,contacts,compan
  <div className="pd-head"><div><h3>Partner directory</h3><small>{partners.length} partners · {partner_links.filter(l=>!l.ended_at).length} active assignments</small></div>
  <button type="button" onClick={()=>open('new')}>＋ Add partner</button></div>
  {notice&&<p role="status">{notice}</p>}
- {panel?.mode==='new'&&<Profile partner={{}} cancel={cancel} commit={v=>commit(async()=>{
+ {panel?.mode==='new'&&<Profile options={options} partner={{}} cancel={cancel} commit={v=>commit(async()=>{
    const r=await add('partners',v);if(!r.error){search('');show('all')}return r;
  },'Partner added.')}/>}
  {partners.length>0&&<div className="pd-tools">
- <input type="search" aria-label="Search partners" placeholder="Search name, email, expertise or region" value={query} onChange={e=>search(e.target.value)}/>
+ <input type="search" aria-label="Search partners" placeholder="Search name, email, expertise or industry" value={query} onChange={e=>search(e.target.value)}/>
  <select aria-label="Filter by assignment" value={filter} onChange={e=>show(e.target.value)}><option value="all">All partners</option><option value="active">With assignments</option><option value="free">Unassigned</option></select></div>}
  {!visible.length&&panel?.mode!=='new'&&<div className="panel">{partners.length?'No matching partners.':'Add your first partner to assign contacts, companies, deals or brands.'}</div>}
  <div className="pd-cards">{visible.map(({p,current,past})=>{
    const mode=panel?.id===p.id?panel.mode:null;
    return <article key={p.id} className="pd-card">
-    {mode==='edit'?<Profile partner={p} cancel={cancel} commit={v=>commit(()=>update('partners',p.id,v),'Partner saved.')}/>:<>
+    {mode==='edit'?<Profile options={options} partner={p} cancel={cancel} commit={v=>commit(()=>update('partners',p.id,v),'Partner saved.')}/>:<>
     <header><div><h4>{p.first_name&&<span style={{fontWeight:300}}>{p.first_name} </span>}<strong>{p.last_name??p.name}</strong></h4>{p.email?<a href={'mailto:'+encodeURIComponent(p.email).replace('%40','@')}>{p.email}</a>:<small>Email not added</small>}</div>
     <button className="secondary" type="button" onClick={()=>open('edit',p.id)}>Edit</button></header>
     <dl>{fields.slice(3).map(([k,label])=>p[k]&&<div key={k}><dt>{label}</dt><dd>{p[k]}</dd></div>)}</dl>

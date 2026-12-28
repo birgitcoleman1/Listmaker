@@ -1,0 +1,10 @@
+.expertise-list{margin:1rem 0;max-width:760px}
+.expertise-list fieldset{padding:0;border:0;min-width:0;margin:0}
+.expertise-list form,.expertise-list li,.expertise-list li div{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.expertise-list form{align-items:flex-end}
+.expertise-list form label{flex:1 1 230px;margin:0}
+.expertise-list form input{margin-bottom:0}
+.expertise-list ul{list-style:none;margin:1rem 0;padding:0}
+.expertise-list li{padding:.7rem 0;border-top:1px solid #dce6df;justify-content:space-between;overflow-wrap:anywhere}
+.expertise-list li button{padding:7px 12px;font-size:13px}
+.expertise-list summary{cursor:pointer}
