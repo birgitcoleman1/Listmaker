@@ -1,3 +1,4 @@
+import PartnerDirectory from './PartnerDirectory.jsx';
 import React,{useState,useEffect,createContext,useContext} from 'react';
 const Context=createContext(null);
 const name=c=>[c?.first_name,c?.last_name].filter(Boolean).join(' ')||c?.email||c?.name||c?.title||'Unknown';
@@ -37,7 +38,7 @@ export default function Operations(props){
  async function save(action){
  if(busy)return;
  lock(true);fail('');
- try{const {error}=await action();if(error)throw error;refresh(x=>x+1)}
+ try{const {error}=await action();if(error)throw error;refresh(x=>x+1);return true}
  catch(e){fail(e.message)}finally{lock(false)}
  }
  const add=(table,row)=>db.from(table).insert({...row,organization_id:org});
@@ -53,19 +54,7 @@ function Defaults(){
  {['long','warm'].map(k=><label key={k}>{k==='long'?'Long-term':'Warm'} months<input required name={k+'_months'} type="number" min="1" max="120" defaultValue={d?.[k+'_months']??(k==='long'?6:3)}/></label>)}<button>Save defaults</button></form></details>
 }
 function Directory(){
- const {partners,partner_links,contacts,companies,deals,save,add,update,busy}=useContext(Context);
- const [target,choose]=useState('contact_id');
- const groups={contact_id:contacts,company_id:companies,deal_id:deals,brand:[]};
- return <section className="panel"><h3>Operational partners</h3>
- <form onSubmit={submit(row=>save(()=>add('partners',row)))}>{['name','expertise','geography','industry'].map(k=><label key={k}>{k}<input name={k} required={k==='name'}/></label>)}<button disabled={busy}>Add partner</button></form>
- <h4>Assign responsibility</h4>
- <form onSubmit={submit(row=>save(()=>add('partner_links',row)))}>
- <select name="partner_id" required><option value="">Partner</option>{choices(partners)}</select>
- <select value={target} onChange={e=>choose(e.target.value)}>{Object.keys(groups).map(k=><option key={k} value={k}>{k.split('_')[0]}</option>)}</select>
- {target==='brand'?<input name="brand" placeholder="Brand" required/>:<select key={target} name={target} required><option value="">Select record</option>{choices(groups[target])}</select>}
- <input required name="responsibility" placeholder="Responsibility"/><button disabled={busy}>Assign</button></form>
- {partners.map(p=><article key={p.id}><h4>{p.name}</h4>{[p.expertise,p.geography,p.industry].filter(Boolean).join(' · ')}
- {partner_links.filter(l=>l.partner_id===p.id).map(l=><p key={l.id}>{l.brand||name(Object.entries(groups).flatMap(([k,rows])=>rows.filter(x=>x.id===l[k]))[0])} · {l.responsibility} · {date(l.created_at)} {active(l)?<button onClick={()=>save(()=>update('partner_links',l.id,{ended_at:new Date().toISOString()}))}>End assignment</button>:' – '+date(l.ended_at)}</p>)}</article>)}</section>
+ return <PartnerDirectory {...useContext(Context)}/>;
 }
 function Rules(){
  const {partners,workflows,lifecycle_rules,save,add,update,busy}=useContext(Context);

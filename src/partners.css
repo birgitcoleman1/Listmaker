@@ -1,0 +1,35 @@
+.pd{color:#203e35;container-type:inline-size}
+.pd fieldset{border:0;min-width:0;padding:0;margin:0}
+.pd-head,.pd-tools,.pd-card header,.pd-foot,.pd-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pd-head{padding:8px 0 18px}
+.pd h3,.pd h4{margin:0 0 4px;font-size:19px;letter-spacing:-.02em}
+.pd small,.pd dt{font-size:13px;color:#51695e}
+.pd .pd-tools{margin:0 0 18px}
+.pd .pd-tools input,.pd .pd-tools select{margin:0;width:auto;max-width:100%;background:#fff}
+.pd .pd-tools input{flex:1 1 260px}
+.pd-cards,.pd-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr));gap:16px}
+.pd-card,.pd-form{background:white;border:1px solid #dae4dc;padding:20px;border-radius:16px;min-width:0;overflow-wrap:anywhere}
+.pd-card{display:flex;flex-direction:column;box-shadow:0 3px 8px #183f3205}
+.pd-card header{align-items:flex-start}
+.pd-card header>div{flex:1;min-width:0}
+.pd-card a{color:#23634f;font-size:14px;text-underline-offset:3px}
+.pd dl{display:grid;gap:9px;margin:18px 0}
+.pd dl:empty{margin:8px 0}
+.pd dl>div{display:grid;grid-template-columns:5rem 1fr;gap:8px}
+.pd dd{margin:0;font-size:14px;font-weight:500}
+.pd .secondary{font-size:13px;padding:8px 13px;border-radius:9px}
+.pd-foot{margin-top:auto;border-top:1px solid #e4ebe4;padding:14px 0 0}
+.pd-foot span{border-radius:20px;background:#e6f2e9;color:#255b44;font-size:12px;font-weight:600;padding:5px 10px}
+.pd details{margin-top:12px;font-size:14px}
+.pd summary{cursor:pointer;font-weight:600}
+.pd ul{list-style:none;margin:0;padding:0}
+.pd li{border-top:1px solid #e6ede8;margin-top:12px;padding-top:10px}
+.pd li strong,.pd li span{display:block;margin-top:4px}
+.pd li .text-button{font-size:12px;margin-top:6px}
+.pd>fieldset>.pd-form{margin-bottom:18px}
+.pd-card .pd-form{padding:0;border:0;margin-top:10px}
+.pd .pd-fields{margin:16px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}
+.pd .pd-fields label{margin:0;font-size:13px;text-transform:none;letter-spacing:0}
+.pd .pd-fields input,.pd .pd-fields select{margin:6px 0 0;width:100%;min-width:0}
+.pd-actions{justify-content:flex-end}
+@container(max-width:480px){.pd-card,.pd-form{padding:15px}.pd .pd-tools select{flex:1 1 100%}.pd-head button{width:100%}}
