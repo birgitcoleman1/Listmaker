@@ -1,3 +1,4 @@
+import {contactMail} from './contact-mail.js';
 import {EmailBody} from './RichEmail.jsx';
 import React,{useState} from 'react';
 export const statusLabel=status=>({sent:'Sent — accepted by provider',delivered:'Delivered — provider confirmed',received:'Received',queued:'Queued / awaiting confirmation',draft:'Preparing',failed:'Failed / check error details',bounced:'Bounced'}[status]||status);
@@ -12,9 +13,7 @@ export function Communication({db,org,contact,onWorkflow}){
  async function read(offset=0,mode=direction){
   wait(true);fail('')
   try{
-   let q=db.from('email_messages').select('*').eq('organization_id',org).eq('contact_id',contact.id)
-   if(mode!=='all')q=q.eq('direction',mode)
-   const {data,error}=await q.order('message_at',{ascending:false}).order('id').range(offset,offset+199)
+   const {data,error}=await contactMail(db,org,contact.id,mode,offset)
    if(error)throw error
    filter(mode);set(old=>offset?[...new Map([...old,...data].map(m=>[m.id,m])).values()]:data)
    next(data.length===200)

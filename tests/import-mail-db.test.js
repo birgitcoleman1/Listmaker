@@ -16,8 +16,12 @@ test('additive import and mailbox migrations preserve history, validate imports,
  await user(viewer);await assert.rejects(importRows('skip',[{rowNumber:8,data:{first_name:'No'}}]),/Write access/);await user(outsider);await assert.rejects(importRows('skip',input),/Write access/);assert.equal((await db.query('select * from contacts')).rows.length,0);
  await db.exec('reset role');const account=(await db.query('insert into mail_accounts(organization_id,user_id,email) values($1,$2,$3) returning id',[org,owner,'owner@example.com'])).rows[0].id;
  await db.query('insert into mail_credentials values($1,$2)',[account,'encrypted']);await db.query("insert into mail_folders(organization_id,account_id,path) values($1,$2,'INBOX')",[org,account]);
+ await db.exec(await fs.readFile(new URL('../supabase/migrations/202612290003_mail_sync.sql',import.meta.url),'utf8'));
  const mid=(await db.query("insert into email_messages(organization_id,mail_account_id,contact_id,direction,subject,status,internet_message_id) values($1,$2,$3,'inbound','Private','received','<one>') returning id",[org,account,cid])).rows[0].id;
  await db.query("insert into mail_locations(organization_id,account_id,folder,uid_validity,uid,message_id) values($1,$2,'INBOX','1',1,$3)",[org,account,mid]);
+ const readMail=()=>db.query("select id from contact_communication($1,$2)",[org,cid]);
+ await user(owner);assert.equal((await readMail()).rows.length,1);
+ await user(peer);assert.equal((await readMail()).rows.length,0);
  await user(owner);assert.equal((await db.query('select * from email_messages')).rows.length,1);await assert.rejects(db.query('select * from mail_credentials'),/permission denied/);await assert.rejects(db.query("insert into email_messages(organization_id,direction) values('11111111-1111-4111-8111-111111111111','outbound')"),/permission denied/);await assert.rejects(db.query("update mail_accounts set email='hacked@example.com'"),/permission denied/);
  for(const uid of [peer,outsider]){await user(uid);for(const table of ['mail_accounts','mail_folders','mail_locations','email_messages'])assert.equal((await db.query('select * from '+table)).rows.length,0);await assert.rejects(db.query('select * from mail_credentials'),/permission denied/)}
  await assert.rejects(db.query('select claim_mailbox($1,$2)',[account,batch]),/permission denied/);
@@ -26,5 +30,13 @@ test('additive import and mailbox migrations preserve history, validate imports,
  const w=(await db.query("insert into workflows(organization_id,name) values($1,'Workflow') returning id",[org])).rows[0].id;const step=(await db.query("insert into workflow_steps(organization_id,workflow_id,step_order,kind) values($1,$2,1,'email') returning id",[org,w])).rows[0].id;const en=(await db.query("insert into workflow_enrollments(organization_id,workflow_id,contact_id) values($1,$2,$3) returning id",[org,w,cid])).rows[0].id;const job=(await db.query("insert into workflow_jobs(organization_id,enrollment_id,step_id,run_at,status) values($1,$2,$3,now(),'processing') returning id",[org,en,step])).rows[0].id;
  assert.equal((await db.query('select claim_email_send($1) as claimed',[job])).rows[0].claimed,true);assert.equal((await db.query('select claim_email_send($1) as claimed',[job])).rows[0].claimed,false);
  await db.query("insert into email_messages(organization_id,contact_id,direction,status,workflow_id,workflow_job_id) values($1,$2,'outbound','sent',$3,$4)",[org,cid,w,job]);await assert.rejects(db.query("insert into email_messages(organization_id,contact_id,direction,status,workflow_id,workflow_job_id) values($1,$2,'outbound','sent',$3,$4)",[org,cid,w,job]),/duplicate key/);
- await user(peer);assert.equal((await db.query('select * from email_messages')).rows.length,1);await user(outsider);assert.equal((await db.query('select * from email_messages')).rows.length,0);await db.close();
+ await user(peer);assert.equal((await db.query('select * from email_messages')).rows.length,1);await user(outsider);assert.equal((await db.query('select * from email_messages')).rows.length,0);await db.exec('reset role');
+ const incoming=(await db.query("insert into email_messages(organization_id,mail_account_id,direction,sender_email,status,internet_message_id) values($1,$2,'inbound','Maya@Example.com','received','<incoming>') returning id",[org,account])).rows[0].id;
+ await user(owner);assert.ok((await readMail()).rows.some(r=>r.id===incoming));await db.exec('reset role');
+ const second=(await db.query("insert into contacts(organization_id,first_name,email) values($1,'Second','second@example.com') returning id",[org])).rows[0].id;
+ const group=(await db.query("insert into email_messages(organization_id,mail_account_id,direction,recipient_email,status,internet_message_id) values($1,$2,'outbound','MAYA@example.com, second@example.com','sent','<group>') returning id",[org,account])).rows[0].id;
+ await user(owner);
+ for(const person of [cid,second])assert.ok((await db.query("select id from contact_communication($1,$2,'outbound')",[org,person])).rows.some(r=>r.id===group));
+ await user(peer);assert.ok(!(await readMail()).rows.some(r=>r.id===group));
+ await db.close();
 });

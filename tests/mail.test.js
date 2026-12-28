@@ -76,3 +76,18 @@ test('imported or unset lead status blocks the email transport',async()=>{
   assert.equal(sent,false);
  }
 });
+
+test('scheduled polling reads Inbox and Sent and catches up beyond ten without refetching cached messages', async()=>{
+ const {pollFolders}=await import('../netlify/functions/mail-poll.mjs')
+ const account={id:'a',organization_id:'o',email:'owner@example.com'},db=memoryDb(),client=fakeMailbox()
+ client.folders.set('Sent Items',[{uid:1,subject:'Sent',id:'<sent>',from:'alias@example.com'}])
+ for(let i=2;i<=12;i++)client.folders.get('INBOX').push({uid:i,subject:'Incoming',id:'<'+i+'>',from:'lead@example.com'})
+ db.rpcHandlers.find_mail_contact=({p_emails})=>p_emails.includes('lead@example.com')?'lead':'recipient'
+ await pollFolders(db,account,client)
+ assert.equal(db.tables.email_messages.length,11)
+ assert.equal(db.tables.email_messages.find(m=>m.direction==='outbound').contact_id,'recipient')
+ await pollFolders(db,account,client)
+ assert.equal(db.tables.email_messages.filter(m=>m.contact_id==='lead').length,12)
+ client.fetchOne=()=>{throw Error('unexpected fetch')}
+ await pollFolders(db,account,client)
+})

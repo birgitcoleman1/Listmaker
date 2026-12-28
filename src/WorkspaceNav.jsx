@@ -11,7 +11,7 @@ const paths={
 };
 const groups={
  Relationships:['Leads','Prospects','Clients','Network','Investors'],
- Communication:['Campaigns','Inbox','Workflows','Email templates','Email settings'],
+ Communication:['Inbox','Workflows','Campaigns','Email templates','Email settings'],
  Import:['Import records','ListCleaner','Lost & Found'],
  Essentials:['Partners','Events','Timeline'],
  Workspace:['Settings','Glossar','Team','Feature Requests']
@@ -23,7 +23,7 @@ export default function WorkspaceNav({page,go,canManage,mobile=false}){
  const active=Object.keys(groups).find(k=>groups[k].includes(page));
  const [expanded,expand]=useState(active);
  useEffect(()=>{expand(active)},[page,active]);
- const link=(s,icon=false)=><button type="button" className={s===page?'active':''} aria-current={page===s?'page':undefined} key={s} onClick={()=>go(s)}>{icon&&<Icon title={s}/>}{s}</button>;
+ const link=(s,icon=false)=><button type="button" className={s===page?'active':''} aria-current={page===s?'page':undefined} key={s} data-section={s} onClick={()=>go(s)}>{icon&&<Icon title={s}/>}{s==='Email settings'?'Settings':s==='Email templates'?'Templates':s}</button>;
  return <nav className={mobile?'workspace-nav mobile-more-links':'workspace-nav'} aria-label={mobile?'More workspace pages':'Workspace pages'}>
  {!mobile&&<>{link('Overview',true)}{link('Contacts',true)}</>}
  {Object.entries(groups).map(([title,links])=>{

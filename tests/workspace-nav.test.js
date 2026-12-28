@@ -26,7 +26,9 @@ test('Desktop and mobile menus expose all permitted pages and expand the current
   fireEvent.click(button('Essentials'));
   assert.equal(button('Import').getAttribute('aria-expanded'),'false');
   assert.ok(button('Partners'));
-  const pages=Array.from(document.querySelectorAll('button:not(.nav-heading)'),b=>b.textContent);
+  fireEvent.click(button('Communication'));
+  assert.deepEqual(Array.from(document.getElementById(button('Communication').getAttribute('aria-controls')).querySelectorAll('button'),b=>b.textContent),['Inbox','Workflows','Campaigns','Templates','Settings']);
+  const pages=Array.from(document.querySelectorAll('button:not(.nav-heading)'),b=>b.dataset.section);
   if(mobile)pages.push('Overview','Contacts');
   assert.ok(!pages.includes('Companies'));
   assert.deepEqual(pages.sort(),Object.keys(lmSections).filter(s=>!['Companies','Tasks'].includes(s)).sort());

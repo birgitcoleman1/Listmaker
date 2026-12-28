@@ -28,3 +28,6 @@ X-Frame-Options = "DENY"
 
 [functions."lifecycle"]
 schedule = "*/5 * * * *"
+
+[functions."mail-poll"]
+schedule = "*/5 * * * *"
